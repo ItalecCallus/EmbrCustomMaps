@@ -75,7 +75,7 @@ public static partial class HolidayMapTools
         new Vector3(17.3f, F1, 7.3f),    //  7 bedroom 2, on the door wall
         new Vector3(38.7f, F1, 7.3f),    //  8 kids' room, on the door wall
         new Vector3(17.3f, F1, 12.7f),   //  9 bathroom (2nd), on the door wall
-        new Vector3(44.9f, F1, 20.8f),   // 10 linen closet (closet doors)
+        new Vector3(44.9f, F1, 14.2f),   // 10 linen closet, against the secret panel (closet doors)
         new Vector3(22.6f, F2, -2.9f),   // 11 gift room nook
         new Vector3(21.3f, F2, 7.3f),    // 12 guest A, on the door wall
         new Vector3(44.9f, F2, 7.3f),    // 13 guest B, on the door wall
@@ -164,6 +164,7 @@ public static partial class HolidayMapTools
         BuildShell();
         BuildInteriorWalls();
         BuildStairs();
+        BuildSecretRoom();
         BuildRoofAndChimney();
         BuildLogCorners();
         BuildPorchDeckYard();
@@ -1216,6 +1217,7 @@ public static partial class HolidayMapTools
         WallX("Gallery N", CZ0, iW, CX0, F1, F2, g12, Vector3.forward, planks, planks, PART);
         var lin = new List<Opening>();
         ClosetDoor("Linen", new Vector3(CLOSETX, F1, CZ0), Vector3.forward, lin, 1.8f);   // a stud and a half of wall after the stair casing
+        lin.Add(SecretHole);                                                                 // the hall wire goes into the closet here (HolidayLodgeSecret.cs)
         WallX("Linen S", CZ0, CX1, iE, F1, F2, lin, Vector3.back, planks, drywall, PART);
         WallZ("Void W", VX0, iS, VZ1, F1, F2, new List<Opening>(), Vector3.right, logInt, planks, PART);
         WallZ("Void E", VX1, iS, VZ1, F1, F2, new List<Opening>(), Vector3.left, logInt, planks, PART);
@@ -1949,7 +1951,7 @@ public static partial class HolidayMapTools
                 copy.transform.position = p;
                 copy.transform.rotation = Quaternion.Euler(0f, 30f * cash, 0f) * moneySrc.rotation;
             }
-        Log("Bonus cash: " + cash + " piles (coat closet, linen closet, loft closet, garage workbench).");
+        Log("Bonus cash: " + cash + " piles (coat closet, secret vault, loft closet, garage workbench).");
 
         // fire starters, each well away from every client spot
         int s = 0;
@@ -2006,6 +2008,7 @@ public static partial class HolidayMapTools
                 for (float z = -2.5f; z < 22f; z += 3f) seeds.Add(new Vector3(x, y, z));
         for (float x = 12f; x < 46f; x += 3f) foreach (var z in new[] { 4f, 9f, 14f }) seeds.Add(new Vector3(x, F3 + 1.5f, z));
         seeds.Add(new Vector3(28f, F1 + 2.5f, 0f));
+        seeds.Add(new Vector3(44.1f, F1 + 1.5f, 16.75f)); seeds.Add(new Vector3(44.1f, F1 + 1.5f, 20.0f));   // secret room and vault
         int seeded = 0;
         foreach (var s in seeds)
         {
@@ -2018,7 +2021,7 @@ public static partial class HolidayMapTools
             fo.Initilize(grid);
             grid.newFireObjects.Add(go); grid.fireObjects.Add(fo); grid.fireCells.Add(fo.cell);
             grid.fireObjectPositions.Add(key, fo);
-            if (seeded++ % 6 == 0)
+            if (seeded++ % 6 == 0 && !InSecret(p))
             {
                 var marker = new GameObject("FireGridStart (Lodge)");
                 marker.transform.SetParent(mission.transform, false);
