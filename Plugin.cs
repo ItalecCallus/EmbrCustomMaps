@@ -52,9 +52,9 @@ namespace EmbrCustomMaps
                 "the custom scene is loaded instead. Empty (default) = stock levels are never replaced; " +
                 "custom maps are only reached through the custom district.");
 
-            foreach (string pair in replaceConfig.Value.Split(','))
+            foreach (string pair in replaceConfig.Value.Split(new[] { ',' }))
             {
-                string[] parts = pair.Split('=');
+                string[] parts = pair.Split(new[] { '=' });
                 if (parts.Length == 2 && parts[0].Trim().Length > 0 && parts[1].Trim().Length > 0)
                 {
                     Replacements[parts[0].Trim()] = parts[1].Trim();
@@ -502,6 +502,25 @@ namespace EmbrCustomMaps
                 return;
             }
             Plugin.Log.LogWarning("Audio: no sound entry for '" + stock + "'; '" + scene.name + "' will have no level audio.");
+        }
+    }
+
+    // EmbrGameManager.DoLoadScene calls LoadRoomRandomization(scene) with no try/catch. If a custom
+    // map still holds a LevelRandomizer whose room variants were removed in the editor,
+    // SetupLevelRandomization throws, the load coroutine dies and the loading screen never closes.
+    // For custom scenes, log the error and carry on, so the map still loads.
+    [HarmonyPatch(typeof(EmbrGameManager), "LoadRoomRandomization")]
+    internal static class LoadRoomRandomizationPatch
+    {
+        private static Exception Finalizer(Exception __exception, string scene)
+        {
+            if (__exception == null) return null;
+            if (scene != null && Plugin.CustomScenes.Contains(scene))
+            {
+                Plugin.Log.LogWarning("Room randomization failed in custom scene '" + scene + "' and was skipped: " + __exception.GetType().Name + ": " + __exception.Message);
+                return null;
+            }
+            return __exception;
         }
     }
 

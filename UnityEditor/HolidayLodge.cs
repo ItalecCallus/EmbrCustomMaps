@@ -90,7 +90,7 @@ public static partial class HolidayMapTools
 
     static Transform Prefab(string file)
     {
-        foreach (var folder in new[] { "Props/Static", "Props/Physics", "Props/Physics/Unimplemented", "Interactables", "Hazards" })
+        foreach (var folder in new[] { "Props/Static", "Props/Static/Windows", "Props/Physics", "Props/Physics/Unimplemented", "Interactables", "Hazards" })
         {
             var go = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Networked Resources/" + folder + "/" + file + ".prefab");
             if (go != null) return go.transform;
@@ -141,17 +141,20 @@ public static partial class HolidayMapTools
             return c.transform;
         };
         doorSrc = keep(AllInScene<Transform>(scene).FirstOrDefault(t => t.name == "Wood Door" && t.parent != null && t.parent.name.StartsWith("Group_Wood Door") && t.gameObject.activeInHierarchy)) ?? Prefab("Wood Door");
-        winSrc = keep(AllInScene<Transform>(scene).FirstOrDefault(t => t.name == "Window_1" && t.parent != null && t.parent.name == "Group_Window"));
+        // plain breakable glass, no frame: once broken, the window is a clear gap to climb through
+        winSrc = Prefab("BreakGlass (1)") ?? keep(AllInScene<Transform>(scene).FirstOrDefault(t => t.name == "Window_1" && t.parent != null && t.parent.name == "Group_Window"));
         moneySrc = keep(AllInScene<Transform>(scene).FirstOrDefault(t => t.name == "PileOfMoney" && t.parent == null)) ?? Prefab("PileOfMoney");
         closetSrc = Prefab("Closet Door_2") ?? doorSrc;
         Log("Lodge sources: door " + (doorSrc != null ? doorSrc.name : "-") + ", window " + (winSrc != null ? winSrc.name : "-") + ", closet " + (closetSrc != null ? closetSrc.name : "-") + ", cash " + (moneySrc != null ? moneySrc.name : "-"));
 
         RemoveOldHouse(scene, mission, rescue, grid);
         ClearFootprints(scene);
-        PatchGround();
+        ReplaceBackdrop(scene);
         Physics.SyncTransforms();
 
         MakeLodgeMaterials();
+        PatchGround();
+        Physics.SyncTransforms();
         foreach (var c in Spots) blocked.Add(new Bounds(c + Vector3.up * 1f, new Vector3(1.4f, 2f, 1.4f)));
         foreach (var c in CashSpots) if (c.y > 0f) blocked.Add(new Bounds(c, Vector3.one));
         foreach (var c in StarterSpots) blocked.Add(new Bounds(c, new Vector3(0.8f, 1.6f, 0.8f)));
@@ -165,12 +168,15 @@ public static partial class HolidayMapTools
         BuildGarage();
         BuildPond();
         Physics.SyncTransforms();
+        PlantForest(scene);
         LodgeLights();
         FurnishLodge();
+        DetailPass();
         LodgeGameplay(scene, mission, rescue);
         Physics.SyncTransforms();
         LodgeFireCells(grid, mission);
         Object.DestroyImmediate(templates);
+        FloatCheck(scene);
     }
 
     // ================================================================== removal
@@ -204,6 +210,11 @@ public static partial class HolidayMapTools
                     if (c.name != "Sealer (1)") { objs++; Object.DestroyImmediate(c.gameObject); }
         }
         foreach (var s in Object.FindObjectsOfType<FireGridStartDataStorage>()) Object.DestroyImmediate(s);
+        // the game runs room randomization on load and throws on removed variants: no randomizer at all
+        int lr = 0;
+        foreach (var r in scene.GetRootGameObjects())
+            foreach (var c in r.GetComponentsInChildren<LevelRandomizer>(true)) { Object.DestroyImmediate(c); lr++; }
+        if (lr > 0) Log("Removed " + lr + " leftover LevelRandomizer component(s).");
         // mission: old client spots, wander paths, fire starters, grid start
         int spots = 0;
         foreach (Transform c in mission.transform.Cast<Transform>().ToList())
@@ -289,27 +300,6 @@ public static partial class HolidayMapTools
         return ys[ys.Length - 1];
     }
 
-    static void PatchGround()
-    {
-        int n = 0;
-        var parts = new List<KeyValuePair<Mesh, Matrix4x4>>();
-        var box = MeshKit.Box(new Vector3(2.05f, 1f, 2.05f));
-        for (float x = 7f; x < 53f; x += 2f)
-            for (float z = -15f; z < 29f; z += 2f)
-            {
-                float cx = x + 1f, cz = z + 1f;
-                if (cx > X0 && cx < X1 && cz > Z0 && cz < Z1) continue;
-                float y = SlopeY(cx, cz) - 0.06f;
-                parts.Add(new KeyValuePair<Mesh, Matrix4x4>(box, Matrix4x4.Translate(new Vector3(cx, y - 0.5f, cz))));
-                var go = new GameObject("GroundPatch");
-                go.transform.SetParent(wing, false);
-                go.transform.position = new Vector3(cx, y - 0.5f, cz);
-                go.AddComponent<BoxCollider>().size = new Vector3(2.05f, 1f, 2.05f);
-                n++;
-            }
-        Log("Ground: " + n + " safety patches under the old house's yard area.");
-    }
-
     static readonly HashSet<string> oddRenderers = new HashSet<string>();
     enum Fit2 { TallBack, LongAlong, Keep }
 
@@ -376,7 +366,7 @@ public static partial class HolidayMapTools
         var rot = Quaternion.LookRotation(dir, Vector3.up);
         Vector3 off = outFromWall * 0.45f;
         BoxPiece("Clothes Rail", (a + b) / 2f + off + Vector3.up * 2.6f, rot, new Vector3(0.05f, 0.05f, len), nn => 0, new[] { chrome }, false, 0, false);
-        BoxPiece("Closet Shelf", (a + b) / 2f + off * 0.9f + Vector3.up * 3.0f, rot, new Vector3(0.9f, 0.06f, len), nn => 0, new[] { trimWhite }, false, 0, false);
+        BoxPiece("Closet Shelf", (a + b) / 2f + off * 0.9f + Vector3.up * 3.0f, rot, new Vector3(0.9f, 0.06f, len), nn => 0, new[] { trimWhite }, false, 0);
         Color[] cols = { new Color(0.7f, 0.12f, 0.12f), new Color(0.15f, 0.4f, 0.25f), new Color(0.9f, 0.88f, 0.8f), new Color(0.2f, 0.3f, 0.55f), new Color(0.35f, 0.3f, 0.28f) };
         int n = Mathf.FloorToInt(len / 0.28f);
         for (int i = 0; i < n; i++)
@@ -622,6 +612,12 @@ public static partial class HolidayMapTools
     // on `at.y` centred on `at`, adds white casing on both faces and records the opening.
     static void Door(Transform source, string name, bool exterior, Vector3 at, Vector3 wallNormal, List<Opening> openings, float scale = 1f, float thick = -1f)
     {
+        if (!exterior && source == doorSrc)
+        {
+            // rooms off a hall or another room get an open doorway; only closets keep doors
+            Doorway(name, at, wallNormal, openings, thick < 0f ? PART : thick);
+            return;
+        }
         if (source == null) { Warn("No door to copy for " + name); return; }
         var copy = Object.Instantiate(source.gameObject, wing);
         copy.name = source.name + " (Lodge " + name + ")";
@@ -681,15 +677,8 @@ public static partial class HolidayMapTools
             plugsFor.Add(new KeyValuePair<GameObject, Vector3>(holder, wallNormal));
         }
         openings.Add(new Opening(alongX ? at.x : at.z, W + 0.02f, bottom - 0.01f, top + 0.01f));
-        Casing(at, alongX, W + 0.02f, bottom, top, WALL, true);
         blocked.Add(new Bounds(new Vector3(at.x, (bottom + top) / 2f, at.z), alongX ? new Vector3(W + 0.2f, H, 1.4f) : new Vector3(1.4f, H, W + 0.2f)));
-        if (!mullion) return;
-        // cross mullion (thin, both faces)
-        Vector3 axis = alongX ? Vector3.right : Vector3.forward;
-        Vector3 depth = alongX ? new Vector3(0f, 0f, WALL + 0.02f) : new Vector3(WALL + 0.02f, 0f, 0f);
-        Vector3 c = new Vector3(at.x, (bottom + top) / 2f, at.z);
-        BoxPiece("Mullion", c, Quaternion.identity, (alongX ? new Vector3(0.05f, H, 0f) : new Vector3(0f, H, 0.05f)) + depth * 0.3f, nn => 0, new[] { trimWhite }, false, 0, false);
-        BoxPiece("Mullion", c, Quaternion.identity, (alongX ? new Vector3(W, 0.05f, 0f) : new Vector3(0f, 0.05f, W)) + depth * 0.3f, nn => 0, new[] { trimWhite }, false, 0, false);
+        // frameless: no casing or mullions, so a broken window is an open gap
     }
 
     static void Casing(Vector3 at, bool alongX, float width, float bottom, float top, float wallThick, bool sill)

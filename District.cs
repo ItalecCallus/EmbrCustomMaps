@@ -40,9 +40,9 @@ namespace EmbrCustomMaps
             if (!string.IsNullOrWhiteSpace(id)) Id = id.Trim();
             if (!string.IsNullOrWhiteSpace(displayName)) DisplayName = displayName.Trim();
 
-            foreach (string pair in (maps ?? "").Split(','))
+            foreach (string pair in (maps ?? "").Split(new[] { ',' }))
             {
-                string[] parts = pair.Split('=');
+                string[] parts = pair.Split(new[] { '=' });
                 string scene = parts[0].Trim();
                 if (scene.Length == 0) continue;
                 string stock = parts.Length > 1 ? parts[1].Trim() : "RescueUniform";
@@ -54,9 +54,9 @@ namespace EmbrCustomMaps
                 Maps.Add(new KeyValuePair<string, string>(scene, stock));
                 Plugin.CustomToStock[scene] = stock; // audio and music come from the stock level
             }
-            foreach (string pair in (names ?? "").Split(','))
+            foreach (string pair in (names ?? "").Split(new[] { ',' }))
             {
-                string[] parts = pair.Split('=');
+                string[] parts = pair.Split(new[] { '=' });
                 if (parts.Length == 2 && parts[0].Trim().Length > 0) MapNames[parts[0].Trim()] = parts[1].Trim();
             }
         }
