@@ -50,6 +50,8 @@ AssetBundle in place of a stock mission scene, plus Unity editor tools to build 
 | `Holiday.cs` | Holiday outfits for clients in scenes listed in `[Holiday] Scenes`: ugly-sweater textures painted at runtime into the shirt slot `_Albedo2` (shape = union of the game's shirt texture alphas), and Santa/elf hats, bobble beanies and scarves (MeshKit meshes on the `head_JNT1` / `head1_neck` bones). Choice is seeded from synced appearance values, so co-op players see the same outfit. |
 | `MeshKit.cs` | Procedural meshes (cone, frustum, cylinder, torus, sphere, box, star, combine) and colour textures. Used by the plugin and, as a copy in `Assets/Editor/`, by the holiday editor tool. |
 | `UnityEditor/HolidayMapTools.cs` | Goes in `Assets/Editor/` with `MeshKit.cs`. **Embr → Holiday → Make First Ave Christmas**: copies RescueKilo to `Assets/FirstAveChristmas.unity`, warms the lighting and fog, snows/frosts outdoor materials (new textures and materials in `Assets/Holiday/`), adds falling snow (`SnowAbovePlayer`, particles die on roofs), Christmas trees with gift boxes beside couches, string lights on gutters and roof eaves, wreaths above doors, snowmen outside. Then saves, Check Map, builds `firstavechristmas` and copies it to the game. Writes `Builds/FirstAveChristmas_report.txt`. Re-running starts from a fresh copy. |
+| `UnityEditor/HolidayPropHarvest.cs` | **Prop harvest** (trigger `Builds/run_harvest.txt`): cuts single props back out of the static-batched "Combined Mesh" assets of 15 Rescue scenes and saves them as prefabs in `Assets/Holiday/Props/` (Unity project only, never committed), with contact sheets in `Builds/Survey/props/`. **Facing survey** (`run_facing.txt`) writes `facing.json`: which side is each prop's back. |
+| `UnityEditor/HolidayLodgeProps.cs` | Furnishes every lodge room from the harvested prop library (wall, free, on-surface, hanging and corner placement, with keep-clear checks and fallback spots). Used when the library exists; otherwise the home-made furniture in `HolidayLodge.cs` is used. |
 | `UnityEditor/EmbrMapTools.cs` | Goes in the Unity project's `Assets/Editor/`. Menu items: **Embr → Bake Fire Grid**, **Embr → Check Map** (validates setup), **Embr → Build Map Bundles** (outputs to `Builds/Maps`). |
 
 ## Decisions
@@ -433,3 +435,15 @@ The old First Ave house is gone. The map is now a warm, modern log lodge with a 
   - kitchen props, pantry shelves with jars, and a mantel garland with candles plus a log basket;
   - a sill and electric candle in every lodge window (sill only for garage windows);
   - runner rugs, doormats, and office, gift-room, kids', media and loft props.
+
+## Round: Prop library, video review fixes (2026-12-10)
+
+- **Prop library.** The harvester got 923 props out of the stock levels' combined meshes. It moves the vertices back to local space and makes meshes readable in memory. The facing survey tells placement which way each prop's back points.
+  - `HolidayLodgeProps.cs` furnishes the kitchen (corner kitchen, fridge, stove, counter clutter), the dining area, bathrooms, bedrooms, the dorm, the office, the media room, the loft and the garage. In the 10:22 build it placed 180 props and skipped 9.
+  - Props that miss their spot can try other spots (`PutFreeAny`), and dining chairs try four offsets.
+- **Closets.** Closets use pairs of the white louvered bifold leaves (`Closet Door_1_01`/`_04`) instead of the stretched `Closet Door_2`. The linen and storage closets are 1.8 m wide and centred at x 44.3, so 0.75 m of wall separates the stair casing from the closet frame.
+- **Stair core.** Each floor now has a cased opening, 3.9 m high, out of the core at z 12, with a header wall above it.
+- **Door casings** are an upside-down U: two jambs from the floor plus a head, with nothing on the floor.
+- **Z-fighting.** Interior partitions now stop 2 cm under the floor above, inside the slab (`InsetTop`). Their top faces used to sit exactly level with the floor above and flicker.
+- **Fire leaks.** Fire-cell centres moved to x .8, z .75, at least 10 cm from any wall face. At .1 they landed on wall faces, the game's wall raycasts missed, and fire crossed walls.
+- **Known:** one gift box in the gift room floats 0.5 m above the floor.

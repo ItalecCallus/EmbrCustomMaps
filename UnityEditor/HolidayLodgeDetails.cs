@@ -213,6 +213,24 @@ public static partial class HolidayMapTools
         return b;
     }
 
+    // the working surface of a desk: the lowest top found by casting down over it (skips hutches)
+    static Vector3 DeskTop(Transform desk, Bounds b)
+    {
+        float best = float.MaxValue; Vector3 at = new Vector3(b.center.x, b.max.y, b.center.z);
+        for (int i = 1; i < 6; i++)
+            for (int j = 1; j < 6; j++)
+            {
+                var o = new Vector3(Mathf.Lerp(b.min.x, b.max.x, i / 6f), b.max.y + 0.3f, Mathf.Lerp(b.min.z, b.max.z, j / 6f));
+                foreach (var h in Physics.RaycastAll(o, Vector3.down, b.size.y + 0.6f, ~0, QueryTriggerInteraction.Ignore).OrderBy(x => x.distance))
+                {
+                    if (!h.transform.IsChildOf(desk)) break;
+                    if (h.point.y > b.min.y + 0.6f && h.point.y < best) { best = h.point.y; at = new Vector3(b.center.x, h.point.y, b.center.z); }
+                    break;
+                }
+            }
+        return at;
+    }
+
     // ------------------------------------------------------------------ the pass
 
     static void DetailPass()
@@ -226,6 +244,7 @@ public static partial class HolidayMapTools
         var brass = Mat("Brass", new Color(0.78f, 0.6f, 0.28f), Look.Toon);
         var shadeM = Mat("LampShade", new Color(1f, 0.86f, 0.62f), Look.Glow);
         int pictures = 0;
+        bool P = HasPropLibrary;   // props from the library replace the home-made nightstands, towels and kitchen bits
 
         // ---------- stair core: rails, garland, stringers, landing pictures and sconces
         var core = new[] { F0, F1, F2, F3 };
@@ -274,7 +293,7 @@ public static partial class HolidayMapTools
         pic(20f, 3.2f, Vector3.left, F0);                                                   // great room by the arch
         pic(41f, 1.5f, Vector3.left, F0); pic(14f, 18.8f, Vector3.left, F0);                // games room, powder room
         { Vector3 p, n; if (WallSpot(new Vector3(28f, 0f, 19.5f), Vector3.right, F0 + 3.3f, 0.5f, 0.5f, out p, out n)) Clock(p, n); }
-        { Vector3 p, n; if (WallSpot(new Vector3(44.4f, 0f, 5f), Vector3.forward, F0 + 2.9f, 0.55f, 0.55f, out p, out n)) Dartboard(p, n); }
+        { Vector3 p, n; if (WallSpot(new Vector3(43.5f, 0f, 2.6f), Vector3.right, F0 + 2.9f, 0.55f, 0.55f, out p, out n)) Dartboard(p, n); }
         { Vector3 p, n; if (WallSpot(new Vector3(14f, 0f, -1f), Vector3.right, F0 + 3.4f, 0.5f, 0.6f, out p, out n) ||
                             WallSpot(new Vector3(14f, 0f, 0f), Vector3.back, F0 + 3.4f, 0.5f, 0.6f, out p, out n)) Antlers(p, n); }
         // second floor: gallery wall, rooms
@@ -293,7 +312,7 @@ public static partial class HolidayMapTools
         int stands = 0, blankets = 0;
         var blanketCols = new[] { new Color(0.62f, 0.1f, 0.12f), new Color(0.15f, 0.38f, 0.24f), new Color(0.78f, 0.7f, 0.55f) };
         int bi = 0;
-        foreach (var label in new[] { "Primary bed", "Bed 2", "Kids bed 1", "Kids bed 2", "Guest A bed", "Guest B bed", "Guest C bed" })
+        foreach (var label in new[] { "Primary bed", "Bed 2", "Kids bed 1", "Kids bed 2", "Guest A bed", "Guest B bed", "Guest C bed", "Kids bunk", "Dorm bunk" })
         {
             var bt = Placed(label);
             if (bt == null) continue;
@@ -314,7 +333,7 @@ public static partial class HolidayMapTools
             float halfN = Mathf.Abs(n.x) * b.extents.x + Mathf.Abs(n.z) * b.extents.z;
             var wallP = new Vector3(hw.point.x, floor, hw.point.z);
             { Vector3 p, nn; if (WallSpot(new Vector3(b.center.x, 0f, b.center.z), head, floor + 3.6f, 0.85f, 0.5f, out p, out nn)) { Picture(p, nn, 1.5f, 0.85f, art++); pictures++; } }
-            foreach (float side in new[] { -1f, 1f })
+            if (!P) foreach (float side in new[] { -1f, 1f })
             {
                 var c = wallP + n * 0.5f + t * side * (halfT + 0.55f) + Vector3.up * 0.55f;
                 var size = new Vector3(0.9f, 1.1f, 0.85f);
@@ -334,7 +353,7 @@ public static partial class HolidayMapTools
             // blanket over the foot of the bed, draped down the end
             RaycastHit mh;
             var footP = new Vector3(b.center.x, 0f, b.center.z) + n * (halfN * 0.62f);
-            if (Physics.Raycast(new Vector3(footP.x, b.max.y + 0.5f, footP.z), Vector3.down, out mh, b.size.y + 1f, ~0, QueryTriggerInteraction.Ignore) && mh.transform.IsChildOf(bt))
+            if (!P && Physics.Raycast(new Vector3(footP.x, b.max.y + 0.5f, footP.z), Vector3.down, out mh, b.size.y + 1f, ~0, QueryTriggerInteraction.Ignore) && mh.transform.IsChildOf(bt))
             {
                 var bc = Mat("Blanket_" + bi % 3, blanketCols[bi % 3], Look.Toon);
                 var rot = Quaternion.LookRotation(n);
@@ -350,7 +369,7 @@ public static partial class HolidayMapTools
         // ---------- bathrooms: towel rails, bath mats
         var towelCols = new[] { new Color(0.93f, 0.93f, 0.9f), new Color(0.62f, 0.12f, 0.14f), new Color(0.2f, 0.42f, 0.3f), new Color(0.82f, 0.74f, 0.6f) };
         int towels = 0;
-        foreach (var room in new[] { new Vector4(14f, F0, 18.8f, 0), new Vector4(14.5f, F1, 17.5f, 1), new Vector4(34f, F1, 19.3f, 2), new Vector4(23f, F2, 15.5f, 3) })
+        if (!P) foreach (var room in new[] { new Vector4(14f, F0, 18.8f, 0), new Vector4(14.5f, F1, 17.5f, 1), new Vector4(34f, F1, 19.3f, 2), new Vector4(23f, F2, 15.5f, 3) })
         {
             foreach (var d in new[] { Vector3.right, Vector3.left, Vector3.forward, Vector3.back })
             {
@@ -435,15 +454,17 @@ public static partial class HolidayMapTools
         {
             float cw = VX0 + PART / 2f, top = F0 + 1.06f;
             var steel = Mat("Steel", new Color(0.72f, 0.74f, 0.76f), Look.Toon);
+            Color[] jar = { new Color(0.85f, 0.82f, 0.75f), new Color(0.6f, 0.1f, 0.1f), new Color(0.2f, 0.35f, 0.25f) };
+            if (!P) {
             DCyl(new Vector3(cw + 0.45f, top + 0.02f, 14.35f), 0.17f, 0.28f, Mat("KettleRed", new Color(0.72f, 0.1f, 0.1f), Look.Toon));   // kettle on the hob
             DCylBetween(new Vector3(cw + 0.45f, top + 0.3f, 14.25f), new Vector3(cw + 0.45f, top + 0.38f, 14.45f), 0.02f, steel);
-            Color[] jar = { new Color(0.85f, 0.82f, 0.75f), new Color(0.6f, 0.1f, 0.1f), new Color(0.2f, 0.35f, 0.25f) };
             for (int k = 0; k < 3; k++) DCyl(new Vector3(20.0f + k * 0.42f, top, iN - 0.35f), 0.14f, 0.3f + k * 0.06f, Mat("Canister_" + k, jar[k], Look.Toon));
             DBox(new Vector3(27.6f, top + 0.02f, iN - 0.45f), Quaternion.Euler(0f, 8f, 0f), new Vector3(0.6f, 0.04f, 0.4f), wood);   // chopping board
             DCyl(new Vector3(cw + 0.45f, top, 16.4f), 0.12f, 0.28f, cream);                                                            // utensil crock
             for (int k = 0; k < 3; k++) DCylBetween(new Vector3(cw + 0.45f, top + 0.2f, 16.4f), new Vector3(cw + 0.42f + k * 0.04f, top + 0.62f, 16.32f + k * 0.08f), 0.015f, woodDark);
+            }
             var island = Placed("Island");
-            if (island != null)
+            if (island != null && !P)
             {
                 var ib = PieceBounds(island);
                 var bowl = new Vector3(ib.center.x, ib.max.y, ib.center.z);
@@ -466,7 +487,7 @@ public static partial class HolidayMapTools
             var od = Placed("Office desk");
             if (od != null)
             {
-                var ob = PieceBounds(od); var c = new Vector3(ob.center.x, ob.max.y, ob.center.z);
+                var ob = PieceBounds(od); var c = DeskTop(od, ob);
                 DCyl(c + new Vector3(0.1f, 0f, -0.6f), 0.08f, 0.5f, brass);
                 D(UShade, Matrix4x4.TRS(c + new Vector3(0.1f, 0.45f, -0.6f), Quaternion.identity, new Vector3(0.22f, 0.2f, 0.22f)), Mat("BankerGreen", new Color(0.1f, 0.4f, 0.22f), Look.Glow));
                 DCyl(c + new Vector3(0.1f, 0f, 0.6f), 0.12f, 0.3f, woodDark);
@@ -476,7 +497,7 @@ public static partial class HolidayMapTools
             var gd = Placed("Wrapping desk");
             if (gd != null)
             {
-                var gb = PieceBounds(gd); var c = new Vector3(gb.center.x, gb.max.y, gb.center.z);
+                var gb = PieceBounds(gd); var c = DeskTop(gd, gb);
                 Color[] paper = { new Color(0.75f, 0.1f, 0.12f), new Color(0.15f, 0.45f, 0.25f), new Color(0.9f, 0.75f, 0.3f) };
                 for (int k = 0; k < 3; k++) DCylBetween(c + new Vector3(-0.25f + k * 0.18f, 0.09f, -0.7f), c + new Vector3(-0.25f + k * 0.18f, 0.09f, 0.4f), 0.08f, Mat("Wrap_" + k, paper[k], Look.Toon));
                 DCyl(c + new Vector3(0.2f, 0f, 0.7f), 0.1f, 0.08f, Mat("Ribbon", new Color(0.95f, 0.85f, 0.3f), Look.Toon));
@@ -489,9 +510,9 @@ public static partial class HolidayMapTools
             DBall(tb + Vector3.up * 0.72f, Vector3.one * 0.2f, fur);
             foreach (float s in new[] { -0.14f, 0.14f }) DBall(tb + new Vector3(s, 0.88f, 0f), Vector3.one * 0.07f, fur);
             Color[] blk = { new Color(0.8f, 0.15f, 0.15f), new Color(0.2f, 0.4f, 0.8f), new Color(0.95f, 0.8f, 0.2f) };
-            for (int k = 0; k < 3; k++) DBox(new Vector3(40.4f + k * 0.35f, F1 + 0.15f + (k == 2 ? 0.3f : 0f), 0.9f + (k == 2 ? -0.17f : 0f)), Quaternion.Euler(0f, k * 20f, 0f), Vector3.one * 0.3f, Mat("Block_" + k, blk[k], Look.Toon));
+            for (int k = 0; k < 3; k++) DBox(new Vector3(41.6f + k * 0.35f, F1 + 0.15f + (k == 2 ? 0.3f : 0f), 5.6f + (k == 2 ? -0.17f : 0f)), Quaternion.Euler(0f, k * 20f, 0f), Vector3.one * 0.3f, Mat("Block_" + k, blk[k], Look.Toon));
             // media room: two bean bags
-            foreach (float z in new[] { 15.0f, 19.8f }) DBall(new Vector3(27.8f, F2 + 0.35f, z), new Vector3(0.7f, 0.42f, 0.7f), Mat("BeanBag", new Color(0.45f, 0.18f, 0.2f), Look.Toon));
+            foreach (float z in new[] { 15.0f, 19.8f }) DBall(new Vector3(30.2f, F2 + 0.35f, z), new Vector3(0.7f, 0.42f, 0.7f), Mat("BeanBag", new Color(0.45f, 0.18f, 0.2f), Look.Toon));
             // loft: a board game and mugs on the game table
             var lt = Placed("Loft game table");
             if (lt != null)

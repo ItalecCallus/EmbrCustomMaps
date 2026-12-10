@@ -36,7 +36,9 @@ public static partial class HolidayMapTools
     const float LOFTTOP = 23.8f, EAVE = 20.4f, RIDGE = 28.4f, RIDGEZ = 9f;
     const float LZ0 = 2f, LZ1 = 16f;                              // loft band (walls)
     const float VX0 = 18f, VX1 = 38f, VZ1 = 8f;                   // great-room void (z from the south wall)
-    const float CX0 = 38f, CX1 = 42.6f, CZ0 = 12f, CZN = 19f;     // stair core walls
+    const float CX0 = 38f, CX1 = 42.6f, CZ0 = 12f, CZN = 19f;
+    const float CLOSETX = 44.3f;                                  // linen/storage closet centre: 0.75 m of wall after the stair casing
+    const float COREOPEN = 3.9f;                                  // height of the cased opening out of the stair core     // stair core walls
     const float WX0 = 38.15f, WX1 = 42.45f, WZ1 = 18.85f, LANDZ = 16.3f;
     static float iW { get { return X0 + WALL; } }
     static float iE { get { return X1 - WALL; } }
@@ -144,7 +146,7 @@ public static partial class HolidayMapTools
         // plain breakable glass, no frame: once broken, the window is a clear gap to climb through
         winSrc = Prefab("BreakGlass (1)") ?? keep(AllInScene<Transform>(scene).FirstOrDefault(t => t.name == "Window_1" && t.parent != null && t.parent.name == "Group_Window"));
         moneySrc = keep(AllInScene<Transform>(scene).FirstOrDefault(t => t.name == "PileOfMoney" && t.parent == null)) ?? Prefab("PileOfMoney");
-        closetSrc = Prefab("Closet Door_2") ?? doorSrc;
+        closetSrc = Prefab("Closet Door_1_01") ?? doorSrc;
         Log("Lodge sources: door " + (doorSrc != null ? doorSrc.name : "-") + ", window " + (winSrc != null ? winSrc.name : "-") + ", closet " + (closetSrc != null ? closetSrc.name : "-") + ", cash " + (moneySrc != null ? moneySrc.name : "-"));
 
         RemoveOldHouse(scene, mission, rescue, grid);
@@ -554,6 +556,7 @@ public static partial class HolidayMapTools
     static void WallX(string name, float z, float x0, float x1, float y0, float y1, List<Opening> openings, Vector3 inward,
                       Material inside, Material outside, float thick = WALL)
     {
+        if (thick <= PART + 0.001f) y1 = InsetTop(y1);
         foreach (var r in WallRects(Mathf.Min(x0, x1), Mathf.Max(x0, x1), y0, y1, openings))
             BoxPiece(name, new Vector3((r.x + r.xMax) / 2f, (r.y + r.yMax) / 2f, z), Quaternion.identity,
                      new Vector3(r.width, r.height, thick), nn => Vector3.Dot(nn, inward) > 0.5f ? 0 : 1, new[] { inside, outside }, true, terrainLayer);
@@ -562,9 +565,19 @@ public static partial class HolidayMapTools
     static void WallZ(string name, float x, float z0, float z1, float y0, float y1, List<Opening> openings, Vector3 inward,
                       Material inside, Material outside, float thick = WALL)
     {
+        if (thick <= PART + 0.001f) y1 = InsetTop(y1);
         foreach (var r in WallRects(Mathf.Min(z0, z1), Mathf.Max(z0, z1), y0, y1, openings))
             BoxPiece(name, new Vector3(x, (r.y + r.yMax) / 2f, (r.x + r.xMax) / 2f), Quaternion.identity,
                      new Vector3(thick, r.height, r.width), nn => Vector3.Dot(nn, inward) > 0.5f ? 0 : 1, new[] { inside, outside }, true, terrainLayer);
+    }
+
+    // a partition that reaches a floor level stops 2 cm under it, inside the 20 cm slab, so its top
+    // face never shares a plane with the floor above (that was the flickering black lines)
+    static float InsetTop(float y1)
+    {
+        foreach (var f in new[] { F1, F2, F3, LOFTTOP })
+            if (Mathf.Abs(y1 - f) < 0.001f) return y1 - 0.02f;
+        return y1;
     }
 
     static List<Rect> WallRects(float a0, float a1, float y0, float y1, List<Opening> openings)
@@ -644,6 +657,40 @@ public static partial class HolidayMapTools
         blocked.Add(new Bounds(new Vector3(alongX ? b.center.x : at.x, at.y + 2f, alongX ? at.z : b.center.z), alongX ? new Vector3(width + 0.3f, 4f, 3.4f) : new Vector3(3.4f, 4f, width + 0.3f)));
     }
 
+    // A closet: a pair of the white louvered bifold leaves (Closet Door_1_01 + _04, 1 x 4 m each),
+    // squeezed sideways only when the opening is narrower than 2 m, in a white casing shaped like an
+    // upside-down U (two jambs and a head, nothing on the floor).
+    static void ClosetDoor(string name, Vector3 at, Vector3 wallNormal, List<Opening> openings, float width = 2f)
+    {
+        bool alongX = Mathf.Abs(wallNormal.x) < 0.5f;
+        Vector3 axis = alongX ? Vector3.right : Vector3.forward;
+        float leaf = width / 2f, top = at.y + 4f;
+        string[] names = { "Closet Door_1_01", "Closet Door_1_04" };
+        for (int i = 0; i < 2; i++)
+        {
+            var src = Prefab(names[i]) ?? Prefab("Closet Door_1_02");
+            if (src == null) { Warn("No closet leaf for " + name); break; }
+            var holder = new GameObject("Closet (Lodge " + name + (i == 0 ? ")" : " 2)"));
+            holder.transform.SetParent(wing, false);
+            var copy = Object.Instantiate(src.gameObject, holder.transform);
+            copy.name = src.name;
+            copy.SetActive(true);
+            copy.transform.rotation = src.rotation;
+            copy.transform.localScale = src.lossyScale;
+            Bounds b = RenderBounds(copy);
+            if ((b.size.x < b.size.z) == alongX) { copy.transform.RotateAround(b.center, Vector3.up, 90f); b = RenderBounds(copy); }
+            copy.transform.position += holder.transform.position - b.center;     // leaf centred on the holder
+            float s = leaf / Mathf.Max(0.05f, alongX ? b.size.x : b.size.z);
+            holder.transform.localScale = alongX ? new Vector3(s, 1f, 1f) : new Vector3(1f, 1f, s);
+            holder.transform.position = new Vector3(at.x, at.y + b.size.y / 2f + 0.005f, at.z) + axis * ((i - 0.5f) * leaf);
+            top = at.y + b.size.y + 0.005f;
+        }
+        float w = width + 0.03f;
+        openings.Add(new Opening(alongX ? at.x : at.z, w, at.y - 0.02f, top + 0.015f));
+        Casing(at, alongX, w, at.y, top + 0.015f, PART, false);
+        blocked.Add(new Bounds(new Vector3(at.x, at.y + 2f, at.z), alongX ? new Vector3(w + 0.3f, 4f, 3.4f) : new Vector3(3.4f, 4f, w + 0.3f)));
+    }
+
     // A window: a copy of the house's breakable window glass scaled to 1.2 x 1.4 m, sill 0.95 m
     // above the floor, with white casing, a cross mullion and a sill.
     static void Window(Transform source, string name, Vector3 at, Vector3 wallNormal, List<Opening> openings, float W = 1.6f, float H = 2.8f, float SILL = 1.0f, bool mullion = true)
@@ -690,8 +737,8 @@ public static partial class HolidayMapTools
         float half = width / 2f + 0.05f;
         float h = top - bottom;
         Vector3 sizeSide = alongX ? new Vector3(0.1f, h + 0.1f, depth) : new Vector3(depth, h + 0.1f, 0.1f);
+        float mid = bottom + (h + 0.1f) / 2f;                // jambs run from the floor to the top of the head
         Vector3 sizeTop = alongX ? new Vector3(width + 0.2f, 0.1f, depth) : new Vector3(depth, 0.1f, width + 0.2f);
-        float mid = bottom + h / 2f;
         BoxPiece("Casing", line + axis * half + Vector3.up * mid, Quaternion.identity, sizeSide, nn => 0, new[] { trimWhite }, false, 0, false);
         BoxPiece("Casing", line - axis * half + Vector3.up * mid, Quaternion.identity, sizeSide, nn => 0, new[] { trimWhite }, false, 0, false);
         BoxPiece("Casing", line + Vector3.up * (top + 0.05f), Quaternion.identity, sizeTop, nn => 0, new[] { trimWhite }, false, 0, false);
@@ -1043,7 +1090,7 @@ public static partial class HolidayMapTools
         Window(winSrc, "Games E", new Vector3(wE, F0, 5.8f), Vector3.right, g[3]);
         Door(doorSrc, "Back", true, new Vector3(wE, F0, 20.25f), Vector3.right, g[3]);
         Window(winSrc, "Kitchen N1", new Vector3(21.6f, F0, wN), Vector3.forward, g[1]);
-        Window(winSrc, "Kitchen N2", new Vector3(25.0f, F0, wN), Vector3.forward, g[1], 2.2f, 2.0f, 1.6f);
+        Window(winSrc, "Kitchen N2", new Vector3(24.4f, F0, wN), Vector3.forward, g[1], 2.2f, 2.0f, 1.6f);
         Window(winSrc, "Powder N", new Vector3(14.25f, F0, wN), Vector3.forward, g[1], 1.0f, 1.2f, 2.4f, false);
         // ---- second
         foreach (float x in new[] { 22f, 25f, 28f, 31f, 34f })
@@ -1130,14 +1177,14 @@ public static partial class HolidayMapTools
         Door(doorSrc, "Library", false, new Vector3(14.25f, F0, 2f), Vector3.back, lib);
         WallX("Library N", 2f, iW, VX0, F0, F1, lib, Vector3.forward, planks, logInt, PART);
         var coat = new List<Opening>();
-        Door(closetSrc, "Coat closet", false, new Vector3(14.25f, F0, 12f), Vector3.forward, coat);
+        ClosetDoor("Coat closet", new Vector3(14.25f, F0, 12f), Vector3.forward, coat);
         WallX("Coat S", 12f, iW, VX0, F0, F1, coat, Vector3.back, drywall, logInt, PART);
         WallX("Coat N", 16f, iW, VX0, F0, F1, new List<Opening>(), Vector3.forward, tile, drywall, PART);
         var e38 = new List<Opening> { new Opening(6.5f, 2.0f, F0, F0 + 4.1f), new Opening(10f, 3.0f, F0, F0 + 4.1f) };
         WallZ("Main E38", CX0, iS, iN, F0, F1, e38, Vector3.left, logInt, planks, PART);
         WallX("Games N", VZ1, CX0, iE, F0, F1, new List<Opening>(), Vector3.back, planks, planks, PART);
         var pan = new List<Opening>();
-        Door(closetSrc, "Pantry", false, new Vector3(35f, F0, 17f), Vector3.back, pan);
+        ClosetDoor("Pantry", new Vector3(35f, F0, 17f), Vector3.back, pan);
         WallX("Pantry S", 17f, 32f, CX0, F0, F1, pan, Vector3.forward, drywall, planks, PART);
         WallZ("Pantry W", 32f, 17f, iN, F0, F1, new List<Opening>(), Vector3.right, drywall, planks, PART);
         WallZ("Core E", CX1, CZ0, iN, F0, F1, new List<Opening>(), Vector3.left, wood, planks, PART);   // core | corridor strip
@@ -1156,13 +1203,13 @@ public static partial class HolidayMapTools
         Door(doorSrc, "Primary", false, new Vector3(22f, F1, CZ0), Vector3.forward, g12);
         WallX("Gallery N", CZ0, iW, CX0, F1, F2, g12, Vector3.forward, planks, planks, PART);
         var lin = new List<Opening>();
-        Door(closetSrc, "Linen", false, new Vector3(44.05f, F1, CZ0), Vector3.forward, lin, 0.7f);
+        ClosetDoor("Linen", new Vector3(CLOSETX, F1, CZ0), Vector3.forward, lin, 1.8f);   // a stud and a half of wall after the stair casing
         WallX("Linen S", CZ0, CX1, iE, F1, F2, lin, Vector3.back, planks, drywall, PART);
         WallZ("Void W", VX0, iS, VZ1, F1, F2, new List<Opening>(), Vector3.right, logInt, planks, PART);
         WallZ("Void E", VX1, iS, VZ1, F1, F2, new List<Opening>(), Vector3.left, logInt, planks, PART);
         WallZ("Bath2 E", VX0, CZ0, iN, F1, F2, new List<Opening>(), Vector3.left, planks, tile, PART);
         var p30 = new List<Opening>();
-        Door(closetSrc, "Walk-in", false, new Vector3(30f, F1, 14f), Vector3.right, p30, 0.85f);
+        ClosetDoor("Walk-in", new Vector3(30f, F1, 14.2f), Vector3.right, p30);
         Door(doorSrc, "Ensuite", false, new Vector3(30f, F1, 18.7f), Vector3.right, p30);
         WallZ("Primary E30", 30f, CZ0, iN, F1, F2, p30, Vector3.left, planks, drywall, PART);
         WallX("Walk-in N", 16f, 30f, CX0, F1, F2, new List<Opening>(), Vector3.back, drywall, tile, PART);
@@ -1180,7 +1227,7 @@ public static partial class HolidayMapTools
             Door(doorSrc, d.Key, false, new Vector3(d.Value, F2, CZ0), Vector3.forward, c12);
         WallX("Corridor N", CZ0, iW, CX0, F2, F3, c12, Vector3.forward, planks, planks, PART);
         var st = new List<Opening>();
-        Door(closetSrc, "Storage", false, new Vector3(44.05f, F2, CZ0), Vector3.forward, st, 0.7f);
+        ClosetDoor("Storage", new Vector3(CLOSETX, F2, CZ0), Vector3.forward, st, 1.8f);
         WallX("Storage S", CZ0, CX1, iE, F2, F3, st, Vector3.back, planks, drywall, PART);
         WallZ("GuestA-Gift", 22f, iS, VZ1, F2, F3, new List<Opening>(), Vector3.left, planks, planks, PART);
         WallZ("Gift-Office", 32f, iS, VZ1, F2, F3, new List<Opening>(), Vector3.left, planks, planks, PART);
@@ -1198,7 +1245,7 @@ public static partial class HolidayMapTools
         WallZ("Loft Core W", CX0, CZ0, LZ1, F3, LOFTTOP, new List<Opening>(), Vector3.right, wood, planks, PART);
         WallZ("Loft Core E", CX1, CZ0, LZ1, F3, LOFTTOP, new List<Opening>(), Vector3.left, wood, planks, PART);
         var lc = new List<Opening>();
-        Door(closetSrc, "Loft closet", false, new Vector3(14.5f, F3, 4.25f), Vector3.right, lc);
+        ClosetDoor("Loft closet", new Vector3(14.5f, F3, 4.25f), Vector3.right, lc);
         WallZ("Loft Closet E", 14.5f, LZ0, 6.5f, F3, LOFTTOP, lc, Vector3.left, drywall, planks, PART);
         WallX("Loft Closet N", 6.5f, iW, 14.5f, F3, LOFTTOP, new List<Opening>(), Vector3.back, drywall, planks, PART);
     }
@@ -1218,6 +1265,11 @@ public static partial class HolidayMapTools
             Slab("Core Landing", new Vector3(WX0, ym - 0.25f, LANDZ), new Vector3(WX1, ym, WZ1), wood, ceiling);
             Flight("Core E", 40.4f, WX1, LANDZ, CZ0, ym, y1, 12);
             WallZ("Newel", 40.3f, CZ0, LANDZ, y0, y1 + (f == 2 ? 1.1f : 0f), new List<Opening>(), Vector3.right, wood, wood, 0.1f);
+            // the way out of the core: a cased opening with a header wall above it, so the hall reads
+            // stair casing | wall | closet instead of one long gap
+            var coreOpen = new List<Opening> { new Opening((CX0 + CX1) / 2f + 0.0f, CX1 - CX0 - 0.3f, y0 - 0.02f, y0 + COREOPEN) };
+            WallX("Core S", CZ0, CX0, CX1, y0, y1, coreOpen, Vector3.forward, wood, planks, PART);
+            Casing(new Vector3((CX0 + CX1) / 2f, y0, CZ0), true, CX1 - CX0 - 0.3f, y0, y0 + COREOPEN, PART, false);
         }
         BuildRail("LoftWellRail", new Vector3(WX0, F3, CZ0 + 0.05f), new Vector3(40.3f, F3, CZ0 + 0.05f), woodDark, false);
     }
@@ -1696,6 +1748,7 @@ public static partial class HolidayMapTools
         var chair = Prefab("Office Chair") ?? Prefab("Chair_17"); var armchair = Prefab("Chair_18") ?? Prefab("Chair_17");
         var table = Prefab("Dining Table_5") ?? dining;
         int placed = 0, wanted = 0;
+        bool P = HasPropLibrary;   // with the harvested props, FurnishLodgeProps does most rooms
         System.Func<GameObject, GameObject> n = g => { wanted++; if (g != null) placed++; return g; };
         float pf = PART / 2f;
         var red = new Color(0.75f, 0.1f, 0.12f); var green = new Color(0.15f, 0.45f, 0.25f); var gold = new Color(0.95f, 0.85f, 0.3f);
@@ -1710,64 +1763,65 @@ public static partial class HolidayMapTools
         Present(treePos + new Vector3(2.3f, 0f, 0.9f), new Vector3(0.9f, 0.4f, 0.5f), green, red, 40f);
         Present(treePos + new Vector3(-0.2f, 0f, 2.2f), new Vector3(0.5f, 0.5f, 0.5f), cream, red, 10f);
         Rug(new Vector3(32.4f, F0, 2.5f), new Vector2(5.6f, 4.8f), new Color(0.55f, 0.08f, 0.1f));
-        var s1 = n(Furniture(sofa, "Great sofa", Vector3.right, 29.2f, 2.5f, F0, Fit2.TallBack, 0f));
-        if (s1 != null) s1.name = "Sofa (Lodge Great room)";
-        n(Furniture(coffee, "Coffee table", Vector3.right, 29.2f, 2.5f, F0, Fit2.Keep, 2.4f));
-        n(Furniture(armchair, "Armchair 2", Vector3.back, 5.8f, 33.6f, F0, Fit2.TallBack, 0.2f));
+        GameObject s1 = null;
+        if (!P) s1 = n(Furniture(sofa, "Great sofa", Vector3.right, 29.2f, 2.5f, F0, Fit2.TallBack, 0f));
+        if (!P && s1 != null) s1.name = "Sofa (Lodge Great room)";
+        if (!P) n(Furniture(coffee, "Coffee table", Vector3.right, 29.2f, 2.5f, F0, Fit2.Keep, 2.4f));
+        if (!P) n(Furniture(armchair, "Armchair 2", Vector3.back, 5.8f, 33.6f, F0, Fit2.TallBack, 0.2f));
         // ---------- dining + kitchen
-        KitchenLodge();
-        n(Furniture(island, "Island", Vector3.back, iN, 25.0f, F0, Fit2.LongAlong, 3.2f));
-        n(Furniture(dining, "Dining table", Vector3.forward, 10.0f, 24.5f, F0, Fit2.LongAlong, 1.0f));
-        n(Furniture(bench, "Dining bench", Vector3.forward, 10.0f, 24.5f, F0, Fit2.LongAlong, 0.1f));
+        if (!P) KitchenLodge();
+        if (!P) n(Furniture(island, "Island", Vector3.back, iN, 25.0f, F0, Fit2.LongAlong, 3.2f));
+        if (!P) n(Furniture(dining, "Dining table", Vector3.forward, 10.0f, 24.5f, F0, Fit2.LongAlong, 1.0f));
+        if (!P) n(Furniture(bench, "Dining bench", Vector3.forward, 10.0f, 24.5f, F0, Fit2.LongAlong, 0.1f));
         // ---------- foyer, library, games room
-        n(Furniture(bench, "Foyer bench", Vector3.forward, 2f + pf, 16.8f, F0, Fit2.LongAlong));
-        n(Furniture(plant, "Foyer plant", Vector3.right, iW, 10.8f, F0, Fit2.Keep));
-        n(Furniture(shelf, "Library shelf 1", Vector3.left, VX0 - pf, -1.6f, F0, Fit2.LongAlong));
-        n(Furniture(shelf2, "Library shelf 2", Vector3.forward, iS, 11.6f, F0, Fit2.LongAlong));
-        n(Furniture(armchair, "Library chair", Vector3.right, iW, 0.8f, F0, Fit2.TallBack, 0.6f));
-        Rug(new Vector3(14f, F0, -0.8f), new Vector2(3.2f, 2.6f), new Color(0.2f, 0.32f, 0.22f));
-        n(Furniture(piano, "Piano", Vector3.left, iE, 1.8f, F0, Fit2.TallBack));
-        n(Furniture(tvCab, "Games TV", Vector3.back, VZ1 - pf, 41.8f, F0, Fit2.LongAlong, 0.05f, 0.8f));
-        n(Furniture(sofa2, "Games sofa", Vector3.forward, 2.6f, 41.8f, F0, Fit2.TallBack, 0f));
+        if (!P) n(Furniture(bench, "Foyer bench", Vector3.forward, 2f + pf, 16.8f, F0, Fit2.LongAlong));
+        if (!P) n(Furniture(plant, "Foyer plant", Vector3.right, iW, 10.8f, F0, Fit2.Keep));
+        if (!P) n(Furniture(shelf, "Library shelf 1", Vector3.left, VX0 - pf, -1.6f, F0, Fit2.LongAlong));
+        if (!P) n(Furniture(shelf2, "Library shelf 2", Vector3.forward, iS, 11.6f, F0, Fit2.LongAlong));
+        if (!P) n(Furniture(armchair, "Library chair", Vector3.right, iW, 0.8f, F0, Fit2.TallBack, 0.6f));
+        if (!P) Rug(new Vector3(14f, F0, -0.8f), new Vector2(3.2f, 2.6f), new Color(0.2f, 0.32f, 0.22f));
+        if (!P) n(Furniture(piano, "Piano", Vector3.left, iE, 1.8f, F0, Fit2.TallBack));
+        if (!P) n(Furniture(tvCab, "Games TV", Vector3.back, VZ1 - pf, 41.8f, F0, Fit2.LongAlong, 0.05f, 0.8f));
+        if (!P) n(Furniture(sofa2, "Games sofa", Vector3.forward, 2.6f, 41.8f, F0, Fit2.TallBack, 0f));
         // ---------- second floor
-        n(Furniture(bedBig, "Primary bed", Vector3.back, iN, 24f, F1, Fit2.TallBack));
-        n(Furniture(dresser, "Primary dresser", Vector3.right, VX0 + pf, 15.6f, F1, Fit2.LongAlong));
-        n(Furniture(wardrobe, "Primary wardrobe", Vector3.forward, CZ0 + pf, 27.6f, F1, Fit2.TallBack));
-        n(Furniture(small, "Primary plant", Vector3.left, 30f - pf, 20.8f, F1, Fit2.Keep));
+        if (!P) n(Furniture(bedBig, "Primary bed", Vector3.back, iN, 24f, F1, Fit2.TallBack));
+        if (!P) n(Furniture(dresser, "Primary dresser", Vector3.right, VX0 + pf, 15.6f, F1, Fit2.LongAlong));
+        if (!P) n(Furniture(wardrobe, "Primary wardrobe", Vector3.forward, CZ0 + pf, 27.6f, F1, Fit2.TallBack));
+        if (!P) n(Furniture(small, "Primary plant", Vector3.left, 30f - pf, 20.8f, F1, Fit2.Keep));
         Rug(new Vector3(24f, F1, 16.2f), new Vector2(5f, 3.2f), new Color(0.6f, 0.15f, 0.15f));
-        Toilet(new Vector3(CX0 - pf, F1, 19.0f), Vector3.left);
-        Vanity(new Vector3(33.2f, F1, iN), Vector3.back);
-        Bathtub(new Vector3(34.6f, F1, 16.95f), true);
+        if (!P) Toilet(new Vector3(CX0 - pf, F1, 19.0f), Vector3.left);
+        if (!P) Vanity(new Vector3(33.2f, F1, iN), Vector3.back);
+        if (!P) Bathtub(new Vector3(34.6f, F1, 16.95f), true);
         ClothesRail(new Vector3(30.5f, F1, 16f - pf), new Vector3(36.4f, F1, 16f - pf), Vector3.back);
-        n(Furniture(bed, "Bed 2", Vector3.right, iW, 1.0f, F1, Fit2.TallBack));
-        n(Furniture(dresser, "Bed 2 dresser", Vector3.left, VX0 - pf, 2.6f, F1, Fit2.LongAlong));
-        n(Furniture(bedKid, "Kids bed 1", Vector3.left, iE, -1.4f, F1, Fit2.TallBack));
-        n(Furniture(bedKid, "Kids bed 2", Vector3.left, iE, 3.6f, F1, Fit2.TallBack));
+        if (!P) n(Furniture(bed, "Bed 2", Vector3.right, iW, 1.0f, F1, Fit2.TallBack));
+        if (!P) n(Furniture(dresser, "Bed 2 dresser", Vector3.left, VX0 - pf, 2.6f, F1, Fit2.LongAlong));
+        if (!P) n(Furniture(bedKid, "Kids bed 1", Vector3.left, iE, -1.4f, F1, Fit2.TallBack));
+        if (!P) n(Furniture(bedKid, "Kids bed 2", Vector3.left, iE, 3.6f, F1, Fit2.TallBack));
         Crate(new Vector3(39f, F1, -2.8f), 0.8f, 15f);
         Present(new Vector3(40.2f, F1, -2.9f), new Vector3(0.6f, 0.5f, 0.6f), red, white, 10f);
-        Toilet(new Vector3(iW, F1, 14.4f), Vector3.right);
-        Vanity(new Vector3(iW, F1, 16.9f), Vector3.right);
-        Bathtub(new Vector3(14.6f, F1, iN - 0.85f), true);
+        if (!P) Toilet(new Vector3(iW, F1, 14.4f), Vector3.right);
+        if (!P) Vanity(new Vector3(iW, F1, 16.9f), Vector3.right);
+        if (!P) Bathtub(new Vector3(14.6f, F1, iN - 0.85f), true);
         n(Furniture(plant, "Gallery plant", Vector3.back, CZ0 - pf, 34.5f, F1, Fit2.Keep));
         // ---------- third floor
-        n(Furniture(bed, "Guest A bed", Vector3.right, iW, 0.8f, F2, Fit2.TallBack));
-        n(Furniture(dresser, "Guest A dresser", Vector3.left, 22f - pf, 2.4f, F2, Fit2.LongAlong));
-        n(Furniture(desk, "Wrapping desk", Vector3.left, 32f - pf, 2.0f, F2, Fit2.LongAlong));
-        n(Furniture(chair, "Wrapping chair", Vector3.left, 32f - pf, 2.0f, F2, Fit2.Keep, 1.6f));
+        if (!P) n(Furniture(bed, "Guest A bed", Vector3.right, iW, 0.8f, F2, Fit2.TallBack));
+        if (!P) n(Furniture(dresser, "Guest A dresser", Vector3.left, 22f - pf, 2.4f, F2, Fit2.LongAlong));
+        if (!P) n(Furniture(desk, "Wrapping desk", Vector3.left, 32f - pf, 2.0f, F2, Fit2.LongAlong));
+        if (!P) n(Furniture(chair, "Wrapping chair", Vector3.left, 32f - pf, 2.0f, F2, Fit2.Keep, 1.6f));
         Present(new Vector3(27.0f, F2, -2.6f), new Vector3(0.8f, 0.5f, 0.6f), red, gold, 12f);
         Present(new Vector3(27.0f, F2 + 0.5f, -2.6f), new Vector3(0.5f, 0.4f, 0.5f), green, white, 40f);
         Present(new Vector3(28.6f, F2, -2.5f), new Vector3(0.6f, 0.6f, 0.6f), blue, red, -20f);
         Present(new Vector3(26.0f, F2, 5.5f), new Vector3(1.0f, 0.3f, 0.5f), cream, red, 70f);
-        n(Furniture(antique, "Office desk", Vector3.right, 32f + pf, 3.6f, F2, Fit2.LongAlong));
-        n(Furniture(shelf, "Office shelf", Vector3.back, VZ1 - pf, 36.2f, F2, Fit2.LongAlong));
-        n(Furniture(bed, "Guest B bed", Vector3.left, iE, 1.0f, F2, Fit2.TallBack));
-        n(Furniture(bed, "Guest C bed", Vector3.back, iN, 15.6f, F2, Fit2.TallBack));
-        n(Furniture(wardrobe, "Guest C wardrobe", Vector3.left, 20f - pf, 18.6f, F2, Fit2.TallBack));
-        Toilet(new Vector3(20f + pf, F2, 14.6f), Vector3.right);
-        Vanity(new Vector3(26f - pf, F2, 15.2f), Vector3.left);
-        Bathtub(new Vector3(23f, F2, iN - 0.85f), true);
-        n(Furniture(tvCab, "Media TV", Vector3.right, 26f + pf, 17.4f, F2, Fit2.LongAlong, 0.05f, 0.8f));
-        n(Furniture(sofa2, "Media sofa", Vector3.left, 33.2f, 17.4f, F2, Fit2.TallBack, 0f));
+        if (!P) n(Furniture(antique, "Office desk", Vector3.right, 32f + pf, 3.6f, F2, Fit2.LongAlong));
+        if (!P) n(Furniture(shelf, "Office shelf", Vector3.back, VZ1 - pf, 36.2f, F2, Fit2.LongAlong));
+        if (!P) n(Furniture(bed, "Guest B bed", Vector3.left, iE, 1.0f, F2, Fit2.TallBack));
+        if (!P) n(Furniture(bed, "Guest C bed", Vector3.back, iN, 15.6f, F2, Fit2.TallBack));
+        if (!P) n(Furniture(wardrobe, "Guest C wardrobe", Vector3.left, 20f - pf, 18.6f, F2, Fit2.TallBack));
+        if (!P) Toilet(new Vector3(20f + pf, F2, 14.6f), Vector3.right);
+        if (!P) Vanity(new Vector3(26f - pf, F2, 15.2f), Vector3.left);
+        if (!P) Bathtub(new Vector3(23f, F2, iN - 0.85f), true);
+        if (!P) n(Furniture(tvCab, "Media TV", Vector3.right, 26f + pf, 17.4f, F2, Fit2.LongAlong, 0.05f, 0.8f));
+        if (!P) n(Furniture(sofa2, "Media sofa", Vector3.left, 33.2f, 17.4f, F2, Fit2.TallBack, 0f));
         Rug(new Vector3(30f, F2, 17.4f), new Vector2(3.6f, 4.2f), new Color(0.15f, 0.3f, 0.45f));
         Crate(new Vector3(43.4f, F2, 14.0f), 0.9f, 0f); Crate(new Vector3(43.4f, F2 + 0.9f, 14.0f), 0.6f, 25f);
         // ---------- loft
@@ -1780,7 +1834,28 @@ public static partial class HolidayMapTools
         Present(new Vector3(36f, F3, 15f), new Vector3(0.8f, 0.6f, 0.8f), red, green, 30f);
         Present(new Vector3(35f, F3, 15.3f), new Vector3(0.5f, 0.4f, 0.5f), gold, red, -15f);
         Crate(new Vector3(12.6f, F3, 5.7f), 0.8f, 10f);
-        Log("Lodge furniture: " + placed + " of " + wanted + " pieces placed.");
+        Log("Lodge furniture: " + placed + " of " + wanted + " pieces placed" + (P ? " (the rest from the prop library)." : "."));
+        if (P) { KitchenProps(); FurnishLodgeProps(); }
+    }
+
+    // Kitchen with the prop library: the corner kitchen, fridge, stove and hood are props
+    // (FurnishLodgeProps); this keeps two plain counter runs on the west wall either side of the
+    // stove, and pendant lights over the island and the dining table.
+    static void KitchenProps()
+    {
+        float y = F0, cw = VX0 + PART / 2f;
+        var cab = Mat("KitchenSage", new Color(0.55f, 0.65f, 0.55f), Look.Toon);
+        var top = Mat("Worktop", new Color(0.22f, 0.22f, 0.24f), Look.Toon);
+        var handle = Mat("Handle", new Color(0.85f, 0.75f, 0.45f), Look.Toon);
+        var black = Mat("Hob", new Color(0.08f, 0.08f, 0.09f), Look.Toon);
+        CounterRun(new Vector3(cw, y, 11.65f), new Vector3(cw, y, 13.4f), Vector3.right, cab, top, handle, -1f, -1f, true);
+        CounterRun(new Vector3(cw, y, 15.85f), new Vector3(cw, y, 18.6f), Vector3.right, cab, top, handle, -1f, -1f, true);
+        foreach (var p in new[] { new Vector3(23.6f, 0f, 15.4f), new Vector3(25.2f, 0f, 15.4f), new Vector3(25.2f, 0f, 10.9f) })
+        {
+            BoxPiece("Pendant Cord", new Vector3(p.x, F1 - 0.9f, p.z), Quaternion.identity, new Vector3(0.03f, 1.6f, 0.03f), nn => 0, new[] { black }, false, 0, false);
+            var shade = MeshObject("Pendant", wing, SaveMeshOnce("Holiday_Lodge_Pendant", () => MeshKit.Frustum(0.35f, 0.12f, 0.4f, 14)), Mat("PendantGlow", new Color(1f, 0.8f, 0.5f), Look.Glow), false);
+            shade.transform.position = new Vector3(p.x, F1 - 2.1f, p.z);
+        }
     }
 
     // Kitchen: counters on the north wall (sink under the window), fridge by the pantry, a second
@@ -1892,7 +1967,9 @@ public static partial class HolidayMapTools
     {
         var refField = typeof(FireObject).GetField("fireGridManagerRef", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         grid.fireObjectPositions.Clear();
-        float ox = 0.1f, oy = 0.1f, oz = 0.1f;
+        // cell centres sit at x .8 / z .75, at least 10 cm from every wall face (walls are at whole
+        // metres +- 0.1, or .5/.6); at .1 they landed right on wall faces and fire leaked through
+        float ox = 0.8f, oy = 0.1f, oz = 0.75f;
         System.Func<Vector3, Vector3> snap = v => new Vector3(Mathf.Floor(v.x - ox) + ox, Mathf.Floor(v.y - oy) + oy, Mathf.Floor(v.z - oz) + oz);
         var plugs = new List<GameObject>();
         foreach (var kv in plugsFor)
