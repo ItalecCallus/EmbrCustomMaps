@@ -1,0 +1,356 @@
+# PROJECT.md: Embr Custom Maps
+
+> **Claude: read this first in every session, and update it when a milestone is reached or a
+> decision is made.** Keep it short; it is the project's memory between sessions.
+
+## Purpose
+Add a custom, playable map to **Embr** (Steam, by Muse Games). The game has no official mod
+support, so this uses unofficial Unity modding: a BepInEx plugin that loads a Unity scene from an
+AssetBundle in place of a stock mission scene, plus Unity editor tools to build that scene.
+
+## Quick overview (refresher)
+- Embr is a **Mono** Unity **2019.4.41f1** game. Internal name `FireProject`; game code lives in
+  `FireProject_Data\Managed\Scripts.dll` (main) and `Assembly-CSharp.dll`.
+- `EmbrGameManager.DoLoadScene` loads levels by **scene name** with `SceneManager.LoadSceneAsync`.
+  Solo (`GameManager.StartSoloGame`) and co-op (`LevelLoader.ChangeScene`) both go through
+  `GameManager.LoadScene`. The plugin Harmony-prefixes `EmbrGameManager.LoadScene` and swaps the
+  name, after loading map bundles at startup so Unity can find the custom scene.
+- Any scene not named Title / DummyMenu3 / Lobby counts as a game level
+  (`LevelLoadCallbackManager.IsGameScene`).
+- A playable level needs: `FireGameplayManager` (with `mission` and `FireGrid` set),
+  `FireGridManager`, and a `Mission` subclass (use `RescueMission`) with `playerStartPosition`,
+  `fireStartPoints`, `fireStarters`, victims and `winZones`.
+- Fire cells are `FireObject` children of `FireGridManager`, **baked in the editor** by
+  `FireGridManager.SetupSimulation()`, which floods out from `Mission.fireStartPoints`. `FireObject`
+  supports edit mode and serializes its walls and neighbours.
+- `FireGridStartDataStorage` holds precalculated fire states for the stock layout. If it is
+  absent, the game starts fires from `Mission.fireStarters` and simulates a few frames instead.
+- Mission type and difficulty come from the menu (`UIDataMgr`), so the replaced stock level should
+  be a rescue level if the custom map uses `RescueMission`.
+
+## Paths
+| What | Where |
+|---|---|
+| Game install | `C:\Program Files (x86)\Steam\steamapps\common\Embr` |
+| Plugin install | `Embr\BepInEx\plugins\EmbrCustomMaps\` (DLL + `maps\` folder for bundles) |
+| Plugin config | `Embr\BepInEx\config\com.embrmods.custommaps.cfg` |
+| Log | `Embr\BepInEx\LogOutput.log` |
+| Decompiled game code (dnSpy export) | `Documents\EmbrDecompiled\Scripts\` |
+| This project | `Documents\EmbrDecompiled\EmbrCustomMaps\` |
+| Unity project (AssetRipper export) | `Documents\EmbrUnity\ExportedProject` |
+
+## Files in this project
+| File | Purpose |
+|---|---|
+| `PROJECT.md` | This file: purpose, overview, milestones, decisions. |
+| `README.md` | Step-by-step instructions: build plugin, make a map, play it. |
+| `Plugin.cs` | BepInEx 5 plugin. Loads every bundle in `maps\`, Harmony-prefixes `EmbrGameManager.LoadScene` to swap stock scene for custom (config `Maps.Replace`, default `RescueUniform=MyFirstMap`), warns on stock-name clashes, and optionally fixes placeholder shaders after load (config `Maps.FixShaders`). |
+| `EmbrCustomMaps.csproj` | Classic (non-SDK) .NET Framework 4.7.2 project for Visual Studio 2019. References BepInEx, Harmony, Scripts.dll and Unity modules from the game folder; copies the DLL to `BepInEx\plugins\EmbrCustomMaps` after build. |
+| `District.cs` | Holiday District: adds the district and pins to the lobby tablet map, level metadata and on-screen text for custom maps. |
+| `Holiday.cs` | Holiday outfits for clients in scenes listed in `[Holiday] Scenes`: ugly-sweater textures painted at runtime into the shirt slot `_Albedo2` (shape = union of the game's shirt texture alphas), and Santa/elf hats, bobble beanies and scarves (MeshKit meshes on the `head_JNT1` / `head1_neck` bones). Choice is seeded from synced appearance values, so co-op players see the same outfit. |
+| `MeshKit.cs` | Procedural meshes (cone, frustum, cylinder, torus, sphere, box, star, combine) and colour textures. Used by the plugin and, as a copy in `Assets/Editor/`, by the holiday editor tool. |
+| `UnityEditor/HolidayMapTools.cs` | Goes in `Assets/Editor/` with `MeshKit.cs`. **Embr → Holiday → Make First Ave Christmas**: copies RescueKilo to `Assets/FirstAveChristmas.unity`, warms the lighting and fog, snows/frosts outdoor materials (new textures and materials in `Assets/Holiday/`), adds falling snow (`SnowAbovePlayer`, particles die on roofs), Christmas trees with gift boxes beside couches, string lights on gutters and roof eaves, wreaths above doors, snowmen outside. Then saves, Check Map, builds `firstavechristmas` and copies it to the game. Writes `Builds/FirstAveChristmas_report.txt`. Re-running starts from a fresh copy. |
+| `UnityEditor/EmbrMapTools.cs` | Goes in the Unity project's `Assets/Editor/`. Menu items: **Embr → Bake Fire Grid**, **Embr → Check Map** (validates setup), **Embr → Build Map Bundles** (outputs to `Builds/Maps`). |
+
+## Decisions
+- **Unofficial modding** via BepInEx 5 (x64), because Embr has no mod support.
+- **Replace an existing scene by name** rather than adding a new menu entry, to keep the first
+  version simple. Adding a `LevelData` entry to `UIDataMgr.LevelBtnData` is a later option.
+- **Start from a copy of a small stock rescue level** (RescueUniform) instead of building from
+  scratch.
+- **Delete `FireGridStartDataStorage`** in custom maps; rely on fire starters.
+- **Scripts must compile into an assembly named `Scripts`** in the Unity project, or the game
+  can't match the map's components.
+- **Classic csproj**, because VS 2019 couldn't open the SDK-style project (no .NET SDK installed).
+- **Third-party libraries that won't decompile cleanly are swapped for the game's original DLLs**
+  (from `FireProject_Data\Managed`) rather than fixed by hand. Embr's own code (`Scripts`) stays as
+  source so the editor tools can use it.
+- **Disabling a source library without deleting it:** rename its asmdef (`<name>.Disabled`) and add
+  `"defineConstraints": ["EMBR_NEVER_COMPILE"]`, then put the game's DLL in `Assets/Plugins/GameDlls/`.
+  Claude can do this alone (no file deletion needed). Used for the AWS set.
+- **Map bundles are built one scene at a time with an explicit `AssetBundleBuild` list.** The AssetRipper
+  export keeps the game's own Addressables bundle names, so the plain `BuildAssetBundles(outDir, ...)`
+  rebuilt ~16 game bundles (one 356 MB) and could have left shared assets out of the map bundle.
+  `Build Map Bundles` now only builds scenes in the root of `Assets/` and copies them to the plugin.
+- **Claude can run the Embr menu items** in Unity through computer use (background menu commands).
+- **Claude can trigger recompiles** via the Unity menu Assets → Refresh (computer use, background).
+  The Unity window itself can't be screenshotted in the background.
+- **Compile errors are read from `Editor.log`**, which holds every Console message; no export needed.
+- **Unity logs:** `%LOCALAPPDATA%\Unity\Editor\Editor.log` (Claude has read access to that folder).
+- **Solo testing first**; co-op needs every player to have the same plugin and bundle.
+
+## Milestones
+- [x] 2026-12-09: Confirmed Embr is Mono, Unity 2019.4.41f1; listed its 37 scenes.
+- [x] 2026-12-09: User installed BepInEx 5 and Unity 2019.4.41f1.
+- [x] 2026-12-09: Decompiled Scripts.dll with dnSpy; mapped level loading, Mission and fire grid.
+- [x] 2026-12-09: Wrote plugin + editor tools; switched csproj to classic format.
+- [x] 2026-12-09: Plugin built in VS 2019 and loaded in game ("Embr Custom Maps loaded", `maps\` created, no errors).
+- [x] 2026-12-09: Exported Embr with AssetRipper to `Documents\EmbrUnity\ExportedProject`; added to Unity Hub with 2019.4.41f1.
+- [x] 2026-12-09: Opened the project in Unity, after a licensing block (editor exited with "No valid
+      Unity Editor license found"; Hub was the Microsoft Store version). Resolved by the user.
+- [x] 2026-12-09: **Project compiles with 0 errors** (Scripts.dll, Assembly-CSharp, firstpass, Editor).
+- [x] Fix compile errors in the exported project. First pass (2026-12-09): ~400 unique errors, all
+      in third-party libraries, none in `Scripts`:
+      - Replaced with the game's original DLLs in `Assets/Plugins/GameDlls/`: Newtonsoft.Json,
+        Rewired_Core (obfuscated, can't be decompiled cleanly), Rewired_Windows,
+        System.Runtime.CompilerServices.Unsafe. **User must delete the matching source folders**
+        under `Assets/Scripts/`.
+      - Hand-fixed: `CinemachineBrain.DeepCamBFromBlend` (pattern variable used in loop),
+        `PlayFabUnityHttp` (qualified `Ionic.Zlib.CompressionLevel`), Poly2Tri
+        `PointGenerator`/`PolygonGenerator` (`System.Random`).
+      - 2026-12-09: user deleted the four source folders (with Unity closed; deleting from inside
+        the running editor didn't take). Second pass left 1 error: removed `[IsReadOnly]` from
+        `Microsoft.Bcl.AsyncInterfaces` `ManualResetValueTaskSourceCore.RunContinuationsAsynchronously`.
+      - Later passes: removed more `[IsReadOnly]` (AWSSDK.Core `JsonUnmarshallerContext`), fixed
+        `catch (object)` / `?? throw obj` in AWSSDK.Core `PaginatedResponse` and
+        `PaginatedResultKeyResponse`, removed `[DebuggerHidden]` on lambdas in three AWSSDK.S3 retry
+        policies. Then `AWSSDK.CognitoIdentity` was never compiled by Unity, and the game's
+        CognitoIdentity DLL needs the *signed* AWSSDK.Core, so the whole AWS set was switched to DLLs:
+        AWSSDK.Core, .S3, .DynamoDBv2, .SecurityToken, .CognitoIdentity, Microsoft.Bcl.AsyncInterfaces,
+        System.Threading.Tasks.Extensions (now in `Assets/Plugins/GameDlls/`).
+      - Don't use File → Build in this project; it only produces "Error building Player" noise.
+- [x] 2026-12-09: `EmbrMapTools.cs` added to `Assets/Editor/` (Embr menu works). RescueUniform saved as
+      `Assets/MyFirstMap.unity`; **Check Map: no problems** (only the expected FireGridStartDataStorage warning).
+- [x] 2026-12-09: First test bundle built by Claude via **Embr → Quick Test - Build MyFirstMap**: tall
+      collider-less pillar `EmbrTestMarker` 6 m beside the player start, bundle `myfirstmap` (165 MB,
+      `Dependencies: []`) copied to the plugin's `maps\` folder.
+- [x] 2026-12-09: **Custom map loads in game** (Utica Ave → MyFirstMap, pillar visible). Visual problems:
+      white sky, white ground, red/pink smoke. Cause: every custom `.shader` in the export is an AssetRipper
+      placeholder (~1 KB). Plugin v0.1 only fixed shaders on scene renderers at load time, so it missed the
+      skybox, effects spawned later (fire/smoke), and shaders the game hadn't loaded.
+- [x] 2026-12-09: Plugin v0.2 tested: sky, ground, interiors and fire now correct (472 shaders swapped).
+      Still wrong: smoke (red blobs; its real `Particles/Cloud` shader IS swapped in, so it's a **texture**
+      issue, `_Mask`), wires plain white (`Embr/ElectricityWire` never loaded by the game; the placeholder
+      returns white), electrified surfaces solid bright yellow, broken doors/windows grey and walk-through.
+      Missing at 30 s: Decalicious/Unlit Decal, Embr/ElectricityWire, Embr/HologramSimple, Embr/WaterPool,
+      GoldTool2, Particles/ExplosionNormalDissolve, Projector/Light.
+- [x] 2026-12-09: Plugin v0.3 F9 dumps compared (RescueKilo vs MyFirstMap, in
+      `BepInEx\EmbrMaterialDumps\`). Findings:
+      - After playing RescueKilo first, **every** map material used a real game shader (wire shader included);
+        only `Hidden/InternalErrorShader` was missing. So missing shaders = "game hasn't loaded them yet".
+      - **Root cause of smoke/glow/glass/steam:** assigning `material.shader` resets the render queue to the
+        shader's default. 16 materials lost their own queue, e.g. `FX_Smoke` 3000 → 2000 (transparent drawn as
+        solid). Same texture (`FX_Smoke_3`) and keywords as the game, so textures are fine.
+        Map textures are BC7 vs game DXT1/5 (import default); not a visual problem.
+- [x] 2026-12-09: Plugin v0.4 tested: smoke, glow, glass etc. look right. `rawRenderQueue` does NOT exist in
+      this Unity build; the fallback (keep the queue when it differs from the placeholder's) kept 32 and works.
+      Electrified wires now black with yellow glowing segments (likely Embr's normal look). A yellow line also
+      runs outside the house: probably the power line to the street; compare with stock Utica Ave to confirm
+      (set `Replace =` empty in the plugin config to play the stock level).
+- [x] Found: **no sound effects, menu music keeps playing** on the custom map. `AudioManager.LevelLoaded` does
+      `levelSounds.FirstOrDefault(x => x.levelName.Contains(scene.name))` and dereferences it without a null
+      check, so for "MyFirstMap" it throws before switching the mixer to the mission snapshot.
+- [x] 2026-12-09: Plugin v0.5 tested: **sounds, ambience and music work** on the custom map.
+- [x] Visual issues came back when going straight to Utica Ave (no stock level first): 7 shaders missing again
+      (white wires, yellow electrified areas = `Embr/ElectricityWire`; red cloud over roof = `longSmoke`,
+      `Particles/ExplosionNormalDissolve`).
+- [x] Searched the game's Addressables bundles (`FireProject_Data\StreamingAssets\aa\StandaloneWindows64\`) with
+      UnityPy: `maingame_assets_all.bundle` has ElectricityWire, HologramSimple, WaterPool, Projector/Light
+      (HologramSimple also in `patch_assets_all.bundle`). **Not in any bundle:** Particles/ExplosionNormalDissolve,
+      Decalicious/Unlit Decal, GoldTool2 (only in level .assets files).
+- [x] 2026-12-09: Plugin v0.6 tested: no more flat-colour shapes, but wires and long smoke were **hidden** instead of
+      fixed. Log: "Shaders from game bundles: +0". Cause: shaders in Addressables bundles are unnamed dependencies,
+      so `LoadAllAssets<Shader>()` returns none.
+- [x] 2026-12-09: **Plugin v0.7 works** (first build failed: `LanguageManager` is in namespace `Muse.Platforms`; fixed):
+      - Loads one named prefab per missing shader from `maingame_assets_all.bundle` (found with UnityPy via the
+        bundle's preload table): Cart.prefab → ElectricityWire, Power Outlet.prefab → Projector/Light,
+        River.prefab → WaterPool, BoxCampaignDeliveryBox.prefab → HologramSimple. Loading a prefab asset doesn't
+        instantiate it. Then harvests with `FindObjectsOfTypeAll<Shader>`.
+      - Fallback for `Particles/ExplosionNormalDissolve` (long smoke; not in any bundle): Legacy
+        "Particles/Alpha Blended" with `_Mask` → `_MainTex` (mask = grey shading in RGB, cloud shape in alpha),
+        queue 3000. Decalicious decal and GoldTool2 stay hidden.
+      - **Holiday District** (new `District.cs`): config section `[District]` Enabled/Id/Name/Maps/MapNames, up to 7
+        maps (`MaxMaps`). Prefix on `UITabletMap.Awake` appends a `DistrictData`: copies the art of the district that
+        holds the first map's stock level, removes its pins/locked pins, adds one pin per map at the template's pin
+        positions. `LevelMetadata` per map = copy of the stock level's, renamed, unlocked, releaseReady.
+        Patches: `LevelMetadata.FindByLevelName`, `LanguageManager.get_Item` (district name, map names, descriptions
+        borrowed from the stock level). Audio uses the stock level via `CustomToStock`.
+      - `Maps.Replace` default is now empty. **User's cfg edited by Claude: `Replace =` (empty), so Utica Ave is back
+        to stock** and custom maps only appear in the Holiday District.
+- [x] Decision (user, 2026-12-09): custom maps live in a new **Holiday District** with 7 map slots; focus on
+      MyFirstMap first. Stock levels are not replaced unless `Replace` is set.
+- [x] 2026-12-09 test results: Holiday District tab with "My First Map" pin starts MyFirstMap directly; job list
+      shows Utica Ave's job types (Rescue, Salvage unlocked). Wires render (black, yellow when live), smoke is grey
+      via the fallback, audio fine, Utica Ave is stock again. Bundle shaders +4. Only Decalicious decal and GoldTool2
+      remain hidden. Existing progress (2/6, best $50) is from earlier runs under the replacement: stats were saved
+      under the loaded scene "MyFirstMap".
+- [x] Decision (user, 2026-12-09): first Holiday District map = **First Ave (RescueKilo, district 1) with a warm,
+      cozy Christmas-day look**, shown as **"First Ave: Christmas"**; clients in ugly Christmas sweaters, scarves, hats.
+      Scene `FirstAveChristmas`, bundle `firstavechristmas`. Replaces MyFirstMap in slot 1 (MyFirstMap bundle stays
+      in `maps\` but is no longer on the tablet; the test pillar is gone because the new map is not based on it).
+- [x] Plugin v0.8.0 (Holiday.cs, MeshKit.cs; config `[Holiday] Scenes/Sweaters/HatsAndScarves`; district defaults
+      `FirstAveChristmas=RescueKilo`, `FirstAveChristmas=First Ave: Christmas`). User's cfg updated by Claude.
+      Compile-checked with mcs against the game DLLs (and the editor scripts against UnityEditor stubs).
+- [x] Approach: only add objects and swap materials, never move walls/floors/FireObjects, so RescueKilo's baked
+      FireGridStartDataStorage stays valid (no rebake). Trees/snowmen get small capsule colliders, placed by raycasts
+      away from doors/windows, win zones and the player start. Holiday assets live in `Assets/Holiday/`.
+      Key facts: client head joint `head_JNT1` ~2.2 m, head top ~2.55 m, radius ~0.29 m, neck ~1.88 m (rest pose,
+      RescueVictim4 scale 42); shirts `Top_1..9` are alpha-masked overlays in UV space; "Standard",
+      "QuesoToonColor" and "Legacy Shaders/Particles/Alpha Blended" exist in the game.
+- [x] 2026-12-09 test of First Ave: Christmas: map, snow, lights, sweaters and hats good. Bundle 424 MB. Report showed
+      3 trees, 0 wreaths (above-door spot hits the ceiling), 1 snowman. Issues: scarf around the chin; trees not
+      Embr-like and blocking (one in the kitchen doorway, one between chairs); yellow "rectangles" = live wire
+      `PowerSetup (6)/PowerLine` (LineRenderer, Embr/ElectricityWire, width 0.1 x ~0.75) in the attic storage room.
+- [x] Fixes (not yet rebuilt/tested): scarf at 1.80 m, R 0.152, flattened, tail on chest (body measured: neck
+      1.80-1.88 m, half-width 0.12, chin juts forward from 1.9 m). Plugin `[Maps] WireWidthScale` (default 0.35) thins
+      ElectricityWire lines on custom maps. Trees: low-poly faceted two-tone star-edged tiers, red pot, ornaments on
+      tips, chunky star (MeshKit.Faceted/AddPineTier/AddFacetedFrustum/LowPolyBall/ChunkyStar); placed only in corners
+      or against walls, >= 1.9 m from doorways (incl. hidden `*DoorCol` and `PortalOcclusion/Portals/Portal`),
+      windows, Mission/Path* points and RandomRescuePlacement points, and away from rigidbody props. Wreaths now on
+      the wall beside each door. Snowmen: wider search, allowed under tall trees, extra anchor in front of the house.
+- [x] House addition built 2026-12-09 18:40 (bundle 424 MB, copied to the game), not yet play-tested: 2-storey wing with balcony(s), windows/doors, +3 clients, +2 bonus
+      cash, 2-3 fire starters. Needs the layout first: run **Embr → Holiday → Survey First Ave** (HolidaySurvey.cs)
+      which writes `Builds/Survey/slice_y*.png`, `top_heights.png`, `survey.json`; Claude reads them via the PC link.
+      How the game does it (decompiled): clients = `RandomRescuePlacement` in RescueMission private lists
+      `RandomVicPlacementA/B/C/D` (First Ave: A,B,C used); spawns the first `victimsToSpawn[players-1]` of a random
+      list (First Ave [5,7,9,10], min to win [3,4,6,7], Easy x0.8). Plan: put 3 new points at the front of A/B/C and
+      add 3 to victimsToSpawn, +1 to minRescueToWin. Upper-floor clients `isStatic`+`noNavMesh` (no navmesh there).
+      Bonus cash = any PhysicsDestructible with bonusCash (copy `PileOfMoney`; NetworkedObject ids are assigned by
+      the host at runtime, so scene copies are co-op safe). Fire: `Mission.fireStarters` (startAllFires = 1) +
+      `fireStartPoints` (seed of the fire-grid flood fill through connected air). Walls burn via Terrain-layer
+      colliders + `MaterialProperties.flammableMaterial`. Adding rooms means deleting FireGridStartDataStorage and
+      re-running Bake Fire Grid (cells are FirePrefab children of FireGridManager; limit 25000, now ~19000).
+      House shell meshes are statically batched (no per-piece bounds offline). Materials to reuse: Wallpaper_D_0x,
+      Drywall_D_01, Hardwood Floor_D_02, Carpet_D_04, Wood_D_07 (ceiling), Roof_D_01 (snowy copy), Brick_D_01,
+      7x5x1_DestructibleWall, Wood Door, Window_2.
+      Survey result: house x 8..52, z -14..30, floors ~1/4/7/10/13, side wing x 8..14 (roof 10.5), porch x 29..52
+      z -14..-26 (roof 6.6-7.6). Flat back yard at y 1 south of the house; house south wall z ~ -13.4 has basement
+      windows Window_1 (6)/(7) at x 26/17, y 3.5. Exits: WinZone (1) (-4,-33) by the truck, WinZone (74,-28).
+      `UnityEditor/HolidayWing.cs` (partial class of HolidayMapTools, step "House addition" right after lighting):
+      wing x 15..28, z -13.45..-22, ground floor y 1 (den: copied couch/table/lamp, tree, stairs along the east wall
+      as visual steps + invisible ramp), upper floor y 4.6 (slab with stairwell hole), partition x 21.6 with a door,
+      ceiling slab y 8-8.2, snowy shed roof 10 -> 8.45 ("Wing Roof" gets string lights), south balcony x 22-27.4 and
+      west balcony z -16..-19.9 (railings with blocking colliders, top rails named "... Gutter" for lights, posts).
+      Walls/slabs: BoxPiece meshes with inside/outside materials, BoxCollider, Terrain layer (10 = SimulationCell
+      .terrainLayerMask 1024) and a copy of the most common house-cube MaterialProperties. Doors (Wood Door) and
+      windows (Group_Window/Window_1) are copies fitted into openings, with wood casings. Ground walls carry
+      NavMeshObstacles (carve). Clients: 3 RandomRescuePlacement (static; upstairs ones noNavMesh) inserted first in
+      lists A/B/C; victimsToSpawn +3 (-> 8,10,12,13), minRescueToWin +1 (-> 4,5,7,8). Cash: 2 copies of PileOfMoney.
+      Fire: 2 FireStarters added to Mission.fireStarters; new cells flood-filled from 3 seeds inside the wing with the
+      house's existing cells pre-loaded into fireObjectPositions (so the flood stops at them), capped at 5000, then
+      ReconnectPass links them both ways; FireGridStartDataStorage removed (game lights all fire starters at load).
+      No full re-bake (the editor physics shows few house walls, so a full flood could leak).
+      First build leaked (>5000 cells): copied doors/windows are not solid to the cell raycasts. Fix: temporary
+      Terrain-layer "FirePlug" boxes in every fitted opening during the flood (removed after). Result: +1008 wing
+      cells, house keeps 18991. Note: plugged openings act as solid walls for the fire grid, so fire does not cross
+      the wing's own doors/windows; it can still spread to the house through the house's basement windows.
+      Lesson: the first attempt failed because only HolidayWing.cs was copied (CS0260 missing partial) and Unity
+      silently ran the old compiled tool; always copy HolidayMapTools.cs + HolidayWing.cs together.
+- [x] Attached wing REPLACED by a separate Christmas cottage + enclosed bridge (built 2026-12-09 19:41, bundle
+      425 MB, copied to the game, not yet play-tested). User feedback on the wing: overlaps, poor placement, cash not
+      hidden, clients in door sightlines; wanted a separate building reached by an enclosed bridge from a breakable
+      3rd-storey back window into the new building's 2nd floor. Same file `UnityEditor/HolidayWing.cs`, step
+      "Christmas cottage"; every Make starts from a fresh RescueKilo copy and deletes `Holiday_Wing_*`/`Holiday_Annex_*`
+      meshes first.
+      KEY LESSON - Embr scale is big: Wood Door 2 x 4 m, Bed 4 x 4 m, fridge 3.4 m, Window_1 1.3 x 3.2 m. Rooms need
+      ~4.6 m clear height and furniture needs space; the first cottage (3.4 m storeys) dropped 9 pieces.
+      Layout: cottage x 57.5..74.5, z 2..20 in the east yard (clear of mattresses x 57-67 z -3..-12), stone foundation,
+      ground floor y 4.2, upper y 9.0, ceiling 13.8, gable roof ridge 17.4 along z, red board-and-batten siding
+      (generated PNG on a toon material), white trim, chimney + fireplace (stockings, wreath, glow light).
+      Ground: living room (tree, sofa, rug), kitchen, pantry with a shelf wall (client 1 behind it), long hall, stairs
+      along the east wall rising south z 18.5 -> 9.5, closet under the landing (cash 1), front door to a porch with
+      steps west, back door + stoop north. Upper: corridor z 6.6..9.4 from the bridge archway (west wall z 8),
+      gift-wrapping room with a nook (client 3), bedroom + bathroom with a shower wall (client 2), study + closet
+      (cash 2), craft room, 12 m south balcony over the porch (doors from gift room and study).
+      Bridge: house window Zoe_Group/Group_Window/Window_1 (2) (x 50.5, z 8, sill 11.0, stays a normal breakable
+      window) -> landing x 51.05..52.5 at y 11 -> 10 steps down to x 57.6 at y 9; sloped floor/ceiling/roof, convex
+      MeshCollider side walls (siding out, wood in), fake windows, "Bridge Gutter" rails for lights, 4 posts.
+      Furniture: copies placed against walls, tried at 100/85/70% size, rejected if inside a cottage wall or a
+      keep-clear box (doorways 1.7 m each side, windows above the sill, clients, cash, fireplace, tree, other pieces).
+      Last build: 19 of 24 placed (both desks hit the copied door colliders; lamp/study chair/bookshelf skipped).
+      Fire: the game's wall test only sees a wall within +-0.4 m of a cell centre (FireObject.CheckAndSetWall rays
+      span cell +-0.4), so walls between cell centres leak. Fix: after every DoGenerateStep, new cells outside the
+      cottage/bridge volume are destroyed, their key stays in fireObjectPositions (null) so they are not re-made, and
+      neighbouring cells get wallDirections on that side. Result: +2832 cells (908 dropped, 934 sides walled), house
+      keeps 18991; linked to the house through the bridge window. 2 FireStarters (kitchen, craft room).
+      Clients 8,10,12,13 / min 4,5,7,8 (unchanged rule). Wreaths fixed: hung on both faces of each door leaf
+      (parented to it), size check widened for 4 m doors: 48 wreaths on 24 doors.
+      Unity only runs the trigger when it reloads scripts while the editor is ticking; when it sits idle in the
+      background the user has to click into the Unity window once.
+- [x] Play-test feedback on the cottage (2026-12-09 19:52): bridge needed a crouch, a client spawned next to a fire
+      starter, cottage looked small next to the other buildings, interior "only doors and windows"; scarves, wires
+      and tree placement good (trees could be bigger). Fixes built 2026-12-09 20:23 (bundle 435 MB, not yet
+      play-tested):
+      - Bridge window: PhysicsProps/Nightstand + Vase under Window_1 (2) removed (standing on the nightstand, top
+        11.41, left only 2.5 m of opening up to the frame at 13.92); a 0.5 m step added inside the house.
+      - Fire starters: FireStarter.StartFire ignites every cell within 3 m; starters now in the games room and the
+        attic playroom, >= 20 m from every client (the report warns if any starter is < 12 m from a client).
+      - Replaced the cottage with a three-storey modern house: x 57.5..79.5, z 2..20 (lot fence at x 87.2, ground
+        too high north of z 20), floors y 4.2 / 9.0 / 13.8, ceiling 18.6, gable roof ridge along x at 22.8, corner
+        and band boards, round gable windows. U-shaped stair core x 66..70.6, z 9.3..16.3 (12-step flights,
+        half landings at z 13.6..16.15, newel wall x 68.3). Upper floors have a corridor z 6.8..9.3 lined up with
+        the bridge. Ground: open-plan living/kitchen/dining, walk-in pantry, office + closet, games room, laundry,
+        porch (steps east), back door. 2nd: bedroom, bathroom (tub), kids room, master + ensuite (frosted shower
+        wall) + walk-in, craft room, 20 m balcony. 3rd: gift-wrapping room + nook, bathroom, study + closet, guest
+        room + storage, attic playroom.
+      - Closet doors: prefab "Closet Door_2" (4 x 4 m, Destructible like Wood Door but no hinge: breakable, not
+        openable) for the pantry, office/study closets and walk-in (0.85 scale). Prefabs load from
+        Assets/Prefabs/Networked Resources/Props/{Static,Physics}/ (Couch_12/15, Kitchen Island_3, Kitchen Bench,
+        Piano_1, Bookshelf_2/4, Wardrobe_2, TV Cabinet, TV_2, Medium/Small Plant_1).
+      - Clients: walk-in pantry (behind closet doors), ensuite (behind the shower wall), 3rd-floor gift-room nook.
+        Cash: office closet, study closet. Fire cells +5622 (house total 24613, under the 25000 limit).
+      - Trees in the original house now 2.2-3.0 m (were 1.7-2.1); 60 wreaths.
+      Furniture: 35 of 48 placed; left out: coffee table, kitchen island, piano, games sofa, bed-2 dresser, master
+      wardrobe, ensuite toilet + sink, bath-3 toilet + sink, two boxes, attic fan (keep-clear zones too wide in the
+      small bathrooms; to fix next round).
+- [x] Interior polish after the 20:32 play-test screenshots (bridge, fire starters, size and closet doors confirmed
+      working). Built 2026-12-09 20:40: ceilings + landing undersides use `Holiday_Ceiling` (Standard shader, soft
+      emission) because Embr's toon shader leaves down-facing faces black without baked light; physics LargeBoxes
+      replaced by static procedural crates (one had spawned on a wall, another tipped over); shower = tiled lower
+      wall + frosted glass in a chrome frame to the ceiling, tray, shower head; porcelain made toon (was blown out);
+      walk-in closet gets clothes rails, shelves and gift boxes; RenderBounds ignores effect meshes and renderers
+      > 6.5 m.
+      Found: First Ave's toilets/sinks (OtherModels/Toilet*, Sink*) are statically batched ("Combined Mesh"), so a
+      copy reports the merged block's size and lands wrong; Embr has no toilet/sink prefab. Next build (queued):
+      procedural Toilet() and Vanity() (basin, tap, mirror) in all three bathrooms; FindSrc skips batched sources;
+      Coffee Table_3 and Dresser_2 prefabs; piano, games sofa, TV cabinet, bedroom dresser, master wardrobe moved.
+      Built 2026-12-09 20:55 (436 MB): all three bathrooms now have toilets + vanities; 27 of 33 pieces placed.
+      Still open: fridge and kitchen cabinets are batched too (now skipped, kitchen has only the island and
+      table); piano, games sofa and TV cabinet don't fit the games room - needs prefab/procedural kitchen units
+      and a games-room re-layout.
+- [x] GitHub-ready (2026-12-09): `.gitignore` (bin/obj/.vs and anything exported from the game), README for
+      contributors, example config in `config/`, `EmbrDir` overridable with /p:EmbrDir=... Never commit the
+      AssetRipper export, decompiled Scripts, scenes/prefabs/materials/textures or built bundles (game assets).
+- [x] Builds can now be started from outside Unity: `Assets/Editor/HolidayAutoRun.cs` runs Make First Ave Christmas
+      once when `Builds/run_make.txt` exists at script reload (Claude writes the trigger + scripts via the PC link,
+      Unity auto-recompiles). Unity menus can be listed but not pressed through computer use.
+- [ ] Play-test the cottage: bridge window, stairs, clients, cash, fire spread, wire thickness, scarf, trees.
+- [ ] Remaining 6 Holiday District slots.
+- [ ] Real layout changes: delete FireGridStartDataStorage, Bake Fire Grid, Check Map.
+- [ ] Build bundle, drop in `maps\`, load it in game via RescueUniform (solo).
+- [ ] Build an original layout.
+- [ ] Later: own menu entry, co-op testing.
+
+## Custom district (investigated 2026-12-09, not built yet)
+Goal: a new district on the lobby tablet's map holding custom maps, instead of replacing stock levels.
+
+How the game does it (decompiled code):
+- Level select = `UITabletMap` (prefab grp_MapNew). Private serialized `DistrictData[] districtData`; each has
+  `districtMap` (GameObject with the map art and pins), `mapContainerPosition`, `districtName`,
+  `levels` (`UITabletMap.LevelData` = `LevelMetadata metadata` + `UIMapLevelMarker levelMarker`), `lockedPins`.
+  `Awake` wires every marker; `Activate` fills the district tab bar (`UISelectionBar`) with districts that have a
+  `releaseReady` level. `LevelBtnDescription` is obsolete (kept only for save upgrades).
+- `LevelMetadata` (ScriptableObject): sceneName, levelPortrait, missionTypes, unlock rules (beatenLevelsRequired,
+  levelsToBeat, starsToUnlock...), releaseReady. Looked up with `Resources.Load<LevelMetadata>(name)` in
+  `LevelMetadata.FindByLevelName`.
+- Starting a job: `UITabletMapMissionDetail.StartMission` sets `UIDataMgr.SceneName = level.sceneName`, then solo
+  `StartSoloGame(sceneName)` / lobby `PromptChooseLoadoutFromLobby` → `LoadScene(sceneName)`. So a custom scene
+  name goes straight to our bundle; no replacement needed.
+- Text: `LanguageManager[key]` with keys `s_DistrictData_<district>`, `s_LevelData_LevelName_<scene>`,
+  `s_LevelData_Description_<scene>`.
+
+Plan (all in the plugin, no game files changed):
+1. Create `LevelMetadata` per custom map at runtime (`ScriptableObject.CreateInstance`), name = sceneName = map,
+   missionTypes = Rescue, releaseReady = true, no unlock requirements, portrait sprite.
+2. Harmony: `LevelMetadata.FindByLevelName` returns ours; `LanguageManager.get_Item` returns our texts.
+3. Harmony prefix on `UITabletMap.Awake`: append a `DistrictData` (clone an existing district's map object and
+   one marker as placeholder art, move pins, new name/position) so `Awake` wires it like the others.
+4. Audio: per-map "sounds like" stock level (generalise `CustomToStock` from config).
+Risks: progress for custom maps is saved under their scene name in the player's save (back up the save first);
+other code may look levels up by name (results screen, Steam stats/achievements); co-op needs everyone to have
+the plugin and bundle.
+
+## Open questions / risks
+- Whether the shader fix finds the game's shaders at load time (untested).
+- How cleanly AssetRipper's decompiled scripts compile.
+- Networked objects in custom scenes under co-op.
