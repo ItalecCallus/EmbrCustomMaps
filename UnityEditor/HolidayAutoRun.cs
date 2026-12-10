@@ -1,5 +1,5 @@
 // One-shot helper: if Builds/run_make.txt exists when Unity reloads scripts, delete it and run
-// Embr > Holiday > Make First Ave Christmas once (Builds/run_survey.txt: Survey for the Lodge; Builds/run_harvest.txt: Harvest Props). Does nothing otherwise. Lets Claude start a build
+// Embr > Holiday > Make First Ave Christmas once (Builds/run_survey.txt: Survey for the Lodge; Builds/run_harvest.txt: Harvest Props; Builds/run_wires.txt: Survey Wires and Breakable Walls). Does nothing otherwise. Lets Claude start a build
 // from outside the editor; safe to delete.
 #if UNITY_EDITOR
 using System.IO;
@@ -12,6 +12,7 @@ static class HolidayAutoRun
     const string SurveyTrigger = "Builds/run_survey.txt";
     const string HarvestTrigger = "Builds/run_harvest.txt";
     const string FacingTrigger = "Builds/run_facing.txt";
+    const string WiresTrigger = "Builds/run_wires.txt";
 
     static HolidayAutoRun()
     {
@@ -22,6 +23,13 @@ static class HolidayAutoRun
                 File.Delete(SurveyTrigger);
                 UnityEngine.Debug.Log("[Holiday] Survey trigger found: running Survey for the Lodge.");
                 HolidayLodgeSurvey.Run();
+                return;
+            }
+            if (File.Exists(WiresTrigger))
+            {
+                File.Delete(WiresTrigger);
+                UnityEngine.Debug.Log("[Holiday] Wires trigger found: surveying switches, wires and breakable walls.");
+                HolidayWireSurvey.Run();
                 return;
             }
             if (File.Exists(FacingTrigger))

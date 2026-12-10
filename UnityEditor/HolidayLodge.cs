@@ -475,6 +475,8 @@ public static partial class HolidayMapTools
         var subs = new List<int>[mats.Length];
         for (int i = 0; i < subs.Length; i++) subs[i] = new List<int>();
         Vector3 h = size * 0.5f;
+        // UVs are planar in world space (offset by the piece's centre), so the logs and boards of the
+        // pieces a wall is cut into around a window or door continue across the cuts
         Vector3[] normals = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
         foreach (var nn in normals)
         {
@@ -485,7 +487,7 @@ public static partial class HolidayMapTools
             foreach (var p in new[] { c - du - dw, c + du - dw, c + du + dw, c - du + dw })
             {
                 v.Add(p); n.Add(nn);
-                float su = Vector3.Dot(p, u) / 2.5f, sv = Vector3.Dot(p, w) / 2.5f;
+                float su = (Vector3.Dot(p, u) + Vector3.Dot(centre, rot * u)) / 2.5f, sv = (Vector3.Dot(p, w) + Vector3.Dot(centre, rot * w)) / 2.5f;
                 uv.Add(Mathf.Abs(nn.y) > 0.5f ? new Vector2(su, sv) : new Vector2(sv, su));
             }
             int s = Mathf.Clamp(submeshOf(rot * nn), 0, mats.Length - 1);
@@ -693,7 +695,7 @@ public static partial class HolidayMapTools
 
     // A window: a copy of the house's breakable window glass scaled to 1.2 x 1.4 m, sill 0.95 m
     // above the floor, with white casing, a cross mullion and a sill.
-    static void Window(Transform source, string name, Vector3 at, Vector3 wallNormal, List<Opening> openings, float W = 1.6f, float H = 2.8f, float SILL = 1.0f, bool mullion = true)
+    static void Window(Transform source, string name, Vector3 at, Vector3 wallNormal, List<Opening> openings, float W = 1.6f, float H = 2.8f, float SILL = 1.0f, bool mullion = true, float thick = WALL)
     {
         bool alongX = Mathf.Abs(wallNormal.x) < 0.5f;
         float bottom = at.y + SILL, top = bottom + H;
@@ -726,7 +728,17 @@ public static partial class HolidayMapTools
         }
         openings.Add(new Opening(alongX ? at.x : at.z, W + 0.02f, bottom - 0.01f, top + 0.01f));
         blocked.Add(new Bounds(new Vector3(at.x, (bottom + top) / 2f, at.z), alongX ? new Vector3(W + 0.2f, H, 1.4f) : new Vector3(1.4f, H, W + 0.2f)));
-        // frameless: no casing or mullions, so a broken window is an open gap
+        // frameless: no casing or mullions, so a broken window is an open gap. The cut faces of the
+        // wall are lined with flush timber boards (no collider) so the opening reads as a clean hole
+        // instead of chopped-off logs.
+        Vector3 axis = alongX ? Vector3.right : Vector3.forward, line = new Vector3(at.x, 0f, at.z);
+        float d = thick - 0.02f, t = 0.04f;
+        Vector3 across = alongX ? new Vector3(W + 0.02f, t, d) : new Vector3(d, t, W + 0.02f);
+        Vector3 upright = alongX ? new Vector3(t, H + 0.02f, d) : new Vector3(d, H + 0.02f, t);
+        BoxPiece("Window Lining", line + Vector3.up * (top + 0.01f - t / 2f), Quaternion.identity, across, nn => 0, new[] { trimWhite }, false, 0, false);
+        BoxPiece("Window Lining", line + Vector3.up * (bottom - 0.01f + t / 2f), Quaternion.identity, across, nn => 0, new[] { trimWhite }, false, 0, false);
+        foreach (float sd in new[] { -1f, 1f })
+            BoxPiece("Window Lining", line + axis * sd * ((W + 0.02f) / 2f - t / 2f) + Vector3.up * centre.y, Quaternion.identity, upright, nn => 0, new[] { trimWhite }, false, 0, false);
     }
 
     static void Casing(Vector3 at, bool alongX, float width, float bottom, float top, float wallThick, bool sill)
@@ -1599,9 +1611,9 @@ public static partial class HolidayMapTools
         var s = new List<Opening> { new Opening(63f, 6.0f, gf, gf + 4.4f) };       // big door (closed panel below)
         var w = new List<Opening>();
         Door(doorSrc, "Garage", true, new Vector3(gx0 + gw / 2f, gf, 21.5f), Vector3.left, w, 1f, gw);
-        Window(winSrc, "Garage W", new Vector3(gx0 + gw / 2f, gf, 14.5f), Vector3.left, w);
+        Window(winSrc, "Garage W", new Vector3(gx0 + gw / 2f, gf, 14.5f), Vector3.left, w, 1.6f, 2.8f, 1.0f, true, gw);
         var n = new List<Opening>(); var e = new List<Opening>();
-        Window(winSrc, "Garage E", new Vector3(gx1 - gw / 2f, gf, 17f), Vector3.right, e);
+        Window(winSrc, "Garage E", new Vector3(gx1 - gw / 2f, gf, 17f), Vector3.right, e, 1.6f, 2.8f, 1.0f, true, gw);
         WallX("Garage S", gz0 + gw / 2f, gx0, gx1, gf, gt, s, Vector3.forward, planks, logExt, gw);
         WallX("Garage N", gz1 - gw / 2f, gx0, gx1, gf, gt, n, Vector3.back, planks, logExt, gw);
         WallZ("Garage W", gx0 + gw / 2f, gz0 + gw, gz1 - gw, gf, gt, w, Vector3.right, planks, logExt, gw);
