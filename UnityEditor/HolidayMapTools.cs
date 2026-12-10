@@ -377,7 +377,7 @@ public static partial class HolidayMapTools
         if (t.Contains("grass")) { amount = 0.88f; return true; }
         if (t.Contains("soil")) { amount = 0.78f; return true; }
         if (t.Contains("roof")) { amount = 0.7f; return true; }
-        if (t.Contains("asphalt")) { amount = 0.25f; return true; }
+        if (t.Contains("asphalt")) { amount = 0.6f; return true; }
         if (t.Contains("outdoor flower bed") || t.Contains("shrub") || Regex.IsMatch(t, @"(^|[^a-z])tree")) { kind = Frost.Greens; amount = 0.7f; return true; }
         if (t.Contains("yard_toon") || t.Contains("bg_toon") || t.Contains("bg_standard")) { kind = Frost.Greens; amount = 0.6f; return true; }
         if (users.Count > 0 && users.All(u => u.StartsWith("Ground_"))) { amount = 0.45f; return true; }

@@ -26,7 +26,7 @@ namespace EmbrCustomMaps
         internal static void Configure(string scenes, bool sweaters, bool accessories)
         {
             Scenes.Clear();
-            foreach (string s in (scenes ?? "").Split(','))
+            foreach (string s in (scenes ?? "").Split(new[] { ',' }))
                 if (s.Trim().Length > 0) Scenes.Add(s.Trim());
             Sweaters = sweaters;
             Accessories = accessories;

@@ -392,3 +392,44 @@ The old First Ave house is gone. The map is now a warm, modern log lodge with a 
 - Took 395 s; the bundle is 397 MB.
 - 16008 fire cells from 261 seeds.
 - 33 of 38 furniture pieces placed. Left out: armchair 2, dining table, games sofa, office shelf and media TV.
+
+## Round: Lodge fixes, forest and mountains (2026-12-10, later)
+
+**Loading-screen hang.** RescueKilo's LevelRandomizer survived in the custom scene. EmbrGameManager.DoLoadScene calls LoadRoomRandomization with no try/catch, so the exception stopped the load coroutine. Two fixes:
+- The plugin has a Harmony Finalizer on `EmbrGameManager.LoadRoomRandomization` that swallows the exception for custom scenes.
+- RemoveOldHouse strips every LevelRandomizer component.
+
+**Plugin build.** Always compile against the game's own `mscorlib.dll`, `System.dll` and `System.Core.dll` (`-nostdlib`). A build against a newer mscorlib bound `string.Split(char)` to `Split(char, StringSplitOptions)`, which Embr's runtime lacks, and the plugin crashed on load. As a result, the Holiday District never appeared. The code now uses `Split(new[] { ',' })`.
+
+**New file `UnityEditor/HolidayLodgeYard.cs`:**
+- **PatchGround:** finds holes left by the old house's ground and sealers with a 1 m raycast grid, checking for a rendered surface near the surveyed slope. Covers them with one snowy mesh that has a MeshCollider. First run: 759 m2 of holes.
+- **ReplaceBackdrop:** in `//Bake Originals//` BG_* and Yard_*, it deletes the following:
+  - every tree, hedge and flower bed (their spots are kept);
+  - cars and street lights;
+  - anything named like a building, at any size;
+  - anything taller than 1.2 m outside the play area (x −22..90, z −56..50).
+  The big town houses are 50–70 m meshes, so they need the name rule.
+- **PlantForest:**
+  - in-yard evergreens on the old spots, avoiding footprints, the spawn, vehicles, zones and the lodge; one in four gets bulbs and a star;
+  - a spaced forest outside: an 11 m jittered grid out to 90 m, at least 7 m apart, merged into a few meshes with no colliders;
+  - 23 faceted mountains 260–370 m out with snow caps.
+- **FloatCheck:** reports our props hanging more than 0.3 m in the air. It removes foreign leftovers only inside the old house area, and skips zone markers and arrows.
+
+**Doors and windows.**
+- Interior doors (doorSrc, not exterior) are now open doorways with trim (`Doorway`). Closets keep Closet Door_2.
+- Windows use the frameless `Props/Static/Windows/BreakGlass (1)` prefab, with no casing or mullions, so a broken window is a clear gap.
+
+**Other.** Asphalt frost is now 0.6. The walk-in closet shelf has a collider.
+
+**Build 6:35.** 367 s; 352 forest pines in 4 meshes; 13 yard evergreens; 16008 fire cells. Only 1 false floating report, a stacked present. Still left out: 5 furniture pieces (armchair 2, dining table, games sofa, office shelf, media TV).
+
+## Round: Detail pass (2026-12-10)
+
+**New file `UnityEditor/HolidayLodgeDetails.cs`.** `DetailPass()` runs after FurnishLodge. All items are decoration with no collider, except the nightstands. They are merged per material into a few "Details" meshes, and their bulbs are flushed separately.
+- **Stair core, on every landing:** wall handrails on brass brackets, a garland with bulbs, stringer boards, two pictures, and a sconce with a point light (range 6).
+- **Wall pieces** (pictures, antlers, dartboard, clock, towel rails, coat hooks) go through `WallSpot`. It casts at the wall and requires a plain stretch of a tall, thin lodge wall with nothing in front, so pieces never land on doors, windows, shelves or cupboards. Pieces that fail are skipped.
+- **Bedrooms:** the head wall is the nearest wall to the bed centre. Each bed gets nightstands (with lamp and books) where the space is free, a picture above the headboard, and a blanket over the foot. The mattress top is found by raycast.
+- **Elsewhere:**
+  - kitchen props, pantry shelves with jars, and a mantel garland with candles plus a log basket;
+  - a sill and electric candle in every lodge window (sill only for garage windows);
+  - runner rugs, doormats, and office, gift-room, kids', media and loft props.
