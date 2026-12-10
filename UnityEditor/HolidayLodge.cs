@@ -171,7 +171,8 @@ public static partial class HolidayMapTools
         PlantForest(scene);
         LodgeLights();
         FurnishLodge();
-        DetailPass();
+        // decoration only: if it ever fails, the map must still get its clients and fire cells
+        try { DetailPass(); } catch (System.Exception e) { Warn("Details failed (map still built without them): " + e); deco.Clear(); }
         LodgeGameplay(scene, mission, rescue);
         Physics.SyncTransforms();
         LodgeFireCells(grid, mission);

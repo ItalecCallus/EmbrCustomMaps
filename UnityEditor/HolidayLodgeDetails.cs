@@ -195,7 +195,7 @@ public static partial class HolidayMapTools
             float f = i / (float)n;
             var p = Vector3.Lerp(a, b, f) - Vector3.up * sag * 4f * f * (1f - f);
             DBall(p, new Vector3(0.12f, 0.1f, 0.12f), green);
-            if ((i + seed) % 3 == 0) bulbs[(i / 3 + seed) % 4].Add(Matrix4x4.TRS(p - Vector3.up * 0.1f, Quaternion.identity, Vector3.one * 0.6f));
+            if (((i + seed) % 3 + 3) % 3 == 0) bulbs[((i / 3 + seed) % 4 + 4) % 4].Add(Matrix4x4.TRS(p - Vector3.up * 0.1f, Quaternion.identity, Vector3.one * 0.6f));
         }
     }
 
@@ -243,7 +243,7 @@ public static partial class HolidayMapTools
                     var q = Vector3.Lerp(seg[0], seg[1], 0.15f + k * 0.35f);
                     DBox(q + seg[2] * 0.08f - Vector3.up * 0.05f, Quaternion.LookRotation(seg[2]), new Vector3(0.05f, 0.1f, 0.16f), brass);
                 }
-                Garland(seg[0] - Vector3.up * 0.06f, seg[1] - Vector3.up * 0.06f, 0.12f, f + (int)seg[2].x * 2);
+                Garland(seg[0] - Vector3.up * 0.06f, seg[1] - Vector3.up * 0.06f, 0.12f, f + 2 + (int)seg[2].x * 2);
             }
             // stringer boards where the treads meet the walls
             foreach (var s in new[] { new[] { new Vector3(CX0 + pf + 0.04f, y0, CZ0), new Vector3(CX0 + pf + 0.04f, ym, LANDZ) }, new[] { new Vector3(CX1 - pf - 0.04f, ym, LANDZ), new Vector3(CX1 - pf - 0.04f, y1, CZ0) } })
