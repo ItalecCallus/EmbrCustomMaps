@@ -100,13 +100,13 @@ public static partial class HolidayMapTools
             var decor = new GameObject("HolidayDecor");
 
             Step("Warm lighting", () => WarmLighting(scene));
-            Step("Christmas house", () => BuildWing(scene, decor.transform));
+            Step("Log lodge", () => BuildLodge(scene, decor.transform));
             Step("Snow and frost", () => FrostMaterials(scene));
             Step("Falling snow", () => AddSnowfall(scene, decor.transform));
-            Step("Christmas trees", () => AddTrees(scene, decor.transform));
             Step("String lights", () => AddStringLights(scene, decor.transform));
             Step("Wreaths", () => AddWreaths(scene, decor.transform));
-            Step("Snowmen", () => AddSnowmen(scene, decor.transform));
+            // (the old per-room trees and snowmen steps were for the original house; the lodge
+            //  places its own tree, pines and snowmen)
 
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene)) { Warn("Saving the scene failed."); WriteReport(); return; }

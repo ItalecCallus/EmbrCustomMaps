@@ -308,6 +308,10 @@ AssetBundle in place of a stock mission scene, plus Unity editor tools to build 
       Still open: fridge and kitchen cabinets are batched too (now skipped, kitchen has only the island and
       table); piano, games sofa and TV cabinet don't fit the games room - needs prefab/procedural kitchen units
       and a games-room re-layout.
+      Follow-up (2026-12-10): procedural kitchen (KitchenUnits/CounterRun: steel fridge, sage base cabinets with
+      worktop, sink under the north window, stove + hood on the core wall, wall cupboards); games room re-laid
+      (sofa on the west wall facing a TV cabinet on the east wall, rug, fire starter moved to (74.6, 5.0, 13.6));
+      the piano moved to the 2nd-floor craft room (now a music/craft room) against its east wall.
 - [x] GitHub-ready (2026-12-09): `.gitignore` (bin/obj/.vs and anything exported from the game), README for
       contributors, example config in `config/`, `EmbrDir` overridable with /p:EmbrDir=... Never commit the
       AssetRipper export, decompiled Scripts, scenes/prefabs/materials/textures or built bundles (game assets).
@@ -354,3 +358,37 @@ the plugin and bundle.
 - Whether the shader fix finds the game's shaders at load time (untested).
 - How cleanly AssetRipper's decompiled scripts compile.
 - Networked objects in custom scenes under co-op.
+
+## Round: Log lodge remake (2026-12-10)
+
+The old First Ave house is gone. The map is now a warm, modern log lodge with a Christmas theme. Everything is built by `UnityEditor/HolidayLodge.cs` (`BuildLodge`), which runs as the "Log lodge" step of Make First Ave Christmas. `HolidayWing.cs` is now an empty stub and can be deleted. AddTrees and AddSnowmen are no longer Make steps: the lodge places its own tree and snowmen, so nothing spawns against windows or doors.
+
+**Survey (`HolidayLodgeSurvey.cs`, trigger `Builds/run_survey.txt`).** Writes roots, colliders, the mission setup, ground heights and difficulty data for the stock maps to `Builds/Survey/lodge/`. Key finding: the old house's collision lives in `//Bake Originals//Level_Standard` (shell) and `Level_Toon` (furnishings). Yard and town live in Yard_Toon, BG_Toon and BG_Standard, which are kept.
+
+**Removal (`RemoveOldHouse`).** Deletes the house groups and the house parts of `//Bake Originals//`, OtherModels except Fences, and Sealer except `Sealer (1)`. Also removes LevelRandomizer and the gas/power/safe/tutorial objects, the old Random AI, FireStarters, the FireGrid data and every FireObject, and clears occlusion data. `ClearFootprints` removes yard dressing (trees, fences, lights and so on) that overlaps the new buildings. `PatchGround` adds collider-only ground patches where the house used to be.
+
+**Lodge (x 10..46, z −4..22).**
+- **Floors:** 5.0 (main), 9.8 (second), 14.6 (third), 19.4 (loft); ridge at 28.4.
+- **Main floor:** foyer, two-storey great room with a glass wall and a stone fireplace, a 6 m tree, kitchen and pantry, library, powder room, games room and coat closet.
+- **Second floor:** gallery over the great room, primary suite with walk-in closet and ensuite, bedroom 2, kids' room, bath 2 and linen closet.
+- **Third floor:** three guest rooms, office, media room, gift nook, bath and storage.
+- **Loft:** lounge and loft closet.
+- **Stairs:** a grand stair from the main floor to the second, plus a U-shaped core stair that reaches every floor.
+
+**Yard.**
+- **West porch:** woodpile and sled.
+- **South deck:** 40 m long, with a hot tub and pergola, and stairs down to the fire pit with log benches.
+- **Garage/workshop** (x 56..70, z 10..24): snowmobile and workbench, plus one cash pile.
+- **Frozen pond** at (30, 37): dock, hockey goal and pines.
+- **Snowmen:** three.
+
+**Difficulty (stock First Ave was victims 5/7/9/10, win 3/4/6/7).**
+- Victims to spawn: 6/8/10/12 by player count; minimum to rescue: 4/5/7/8.
+- 18 hiding spots in lists A, B and C (12 each).
+- 3 fire starters, all 8 m or more from any client spot.
+- 4 cash piles.
+
+**First build.**
+- Took 395 s; the bundle is 397 MB.
+- 16008 fire cells from 261 seeds.
+- 33 of 38 furniture pieces placed. Left out: armchair 2, dining table, games sofa, office shelf and media TV.
