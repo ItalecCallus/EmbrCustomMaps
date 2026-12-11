@@ -447,3 +447,22 @@ The old First Ave house is gone. The map is now a warm, modern log lodge with a 
 - **Z-fighting.** Interior partitions now stop 2 cm under the floor above, inside the slab (`InsetTop`). Their top faces used to sit exactly level with the floor above and flicker.
 - **Fire leaks.** Fire-cell centres moved to x .8, z .75, at least 10 cm from any wall face. At .1 they landed on wall faces, the game's wall raycasts missed, and fire crossed walls.
 - **Known:** one gift box in the gift room floats 0.5 m above the floor.
+
+## Round: Secret room and mod menu (2026-12-11)
+
+- **Secret room (HolidayLodgeSecret.cs).** The second-floor strip east of the stairs is now three rooms: the linen closet (z 12–15), a secret room behind a breakable `Destructible Wall_2_1` panel (z 15–18.5), and a vault behind a `PowerDoor` (z 18.5–21.5) that holds one bonus-cash pile.
+  - A `LightSwitch` in the secret room, on at the start, powers a live `Power Outlet` in the upstairs hall. Its wire runs through small holes above the closet door and above the panel; that wire is the clue.
+  - The same switch feeds a `Wire Break Source` hanging from the secret room ceiling. The `Wire Break Reciever` is 2.2 m away along z, one fire-cell column further, and it gates the power door. Spraying water on the gap opens the vault for as long as the cells stay wet.
+  - `Prefab()` now also searches `Props/Static/BreakableWalls`.
+  - Fire-start markers are never placed in the secret area.
+- **Windows.** Wall pieces use world-space UVs, so logs line up around openings. Window openings are lined with flush timber boards.
+- **Wire survey (HolidayWireSurvey.cs, trigger `Builds/run_wires.txt`).** Dumps every switch, source, receiver, line, power door and breakable wall in the Rescue scenes to `Builds/Survey/wires/wires.txt`.
+- **Mod menu (ModMenu.cs, plugin 0.9.0).** Opens with F1. It is drawn with IMGUI in the tablet's colours and has five tabs. Settings are under `[ModMenu]` in `com.embrmods.custommaps.cfg`.
+  - **Player:** air control, move speed, jump height and carry speed, via a postfix on `HeldEquipmentController.GetPassiveModMultiplier` for the local player. Jump fatigue on/off plus build-up and recovery scaling, via a patch on `RigidbodyFirstPersonController.HandleJumpStall`. Infinite water, no damage (`_debugInvincible` plus health top-up), fly/noclip (a `FixedUpdate` prefix) and double jump (`HasPassiveMod`).
+  - **World:** start fire at crosshair, put out all fires, clear smoke, fire spread (`baseFireMultiplier`), freeze fire (skips `FireGridManager.UpdateHeat`), rainbow fire, sun hour, snowfall, and lamp brightness.
+  - **Maps:** the district maps and their status, plus buttons to open the maps folder, the config and the log. Switching maps from the menu is not supported.
+  - **Debug:** FPS and position readouts, fire-cell and wiring overlays drawn with GL lines, teleport (spawn plus the lodge rooms), and a readout of the nearest cell.
+  - **Network:** a peer table with ping, direct or relay, and KB/s (from `GameManager.serverData.peers` / `clientData.peer`), the direct-connection time (`forcePhotonThreshold`, default 3 s), and a cross-play note. Cross-play is built into the game (`PlatformCrossPlayUtil`, the CrossPlay setting).
+  - Host-only (solo counts as host): infinite water, no damage, fly, teleport, and the World fire actions and spread.
+- **Jump fatigue, from the game code.** `jumpStallTimer` grows by 1 per second in the air (times 2 − the REDUCEJUMPSLOWDOWN multiplier) and shrinks by 1.5 per second on the ground, clamped to 0–3. Above 0.8, a landing cuts horizontal speed to 40%, and walk speed and jump force are divided by max(1, timer × 1.5). The LowGravity and MicroGravity mutators disable it.
+- **The ??? gear slot.** It is `ItemMetadata.ItemType.Other`. `InventoryContainer` has no field for it, `Equip` and `GetItemByItemType` refuse it, the shop has no category for it, and no item uses it. It was never finished; the character shader's `_ShoesTex` suggests footwear.

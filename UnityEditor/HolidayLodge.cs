@@ -92,7 +92,7 @@ public static partial class HolidayMapTools
 
     static Transform Prefab(string file)
     {
-        foreach (var folder in new[] { "Props/Static", "Props/Static/Windows", "Props/Physics", "Props/Physics/Unimplemented", "Interactables", "Hazards" })
+        foreach (var folder in new[] { "Props/Static", "Props/Static/Windows", "Props/Static/BreakableWalls", "Props/Physics", "Props/Physics/Unimplemented", "Interactables", "Hazards" })
         {
             var go = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Networked Resources/" + folder + "/" + file + ".prefab");
             if (go != null) return go.transform;

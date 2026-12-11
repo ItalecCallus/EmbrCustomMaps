@@ -17,7 +17,7 @@ namespace EmbrCustomMaps
     // SceneManager.LoadSceneAsync(sceneName) by name. Unity can load any scene
     // that lives in an AssetBundle that is already loaded, so we load the bundles
     // at startup and just change the name the game asks for.
-    [BepInPlugin("com.embrmods.custommaps", "Embr Custom Maps", "0.8.0")]
+    [BepInPlugin("com.embrmods.custommaps", "Embr Custom Maps", "0.9.0")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -102,6 +102,7 @@ namespace EmbrCustomMaps
 
             SceneManager.sceneLoaded += OnSceneLoaded;
             HarvestGameShaders();
+            ModMenu.Init(Config, gameObject);
             new Harmony("com.embrmods.custommaps").PatchAll();
             Log.LogInfo("Embr Custom Maps loaded. Replacements: " + replaceConfig.Value);
         }
